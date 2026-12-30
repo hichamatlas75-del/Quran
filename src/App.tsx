@@ -49,9 +49,7 @@ export function App() {
     [saveLastRead]
   );
 
-  const audio = useAudioPlayer(currentHizbAyahs, bySurah, currentHizb, () => {
-    if (currentHizb < 60) handleChangeHizb(currentHizb + 1);
-  });
+  const audio = useAudioPlayer(currentHizbAyahs, bySurah, currentHizb);
 
   // Update browser document title dynamically for accessibility
   useEffect(() => {
@@ -103,7 +101,7 @@ export function App() {
   const activeAyah = audio.activeAyahId ? byId.get(audio.activeAyahId) ?? null : null;
 
   return (
-    <div className="min-h-screen flex flex-col pb-24 sm:pb-24">
+    <div className="min-h-screen flex flex-col pb-16 sm:pb-12">
       {!focusMode && (
         <Header
           activeTab={activeTab}
@@ -185,17 +183,21 @@ export function App() {
         onSelectReciter={audio.setReciter}
         isPlaying={audio.isPlaying}
         isBuffering={audio.isBuffering}
+        timingReady={audio.timingReady}
         activeAyah={activeAyah}
         activeSurahNumber={audio.activeSurahNumber}
         currentHizb={currentHizb}
         currentTime={audio.currentTime}
         duration={audio.duration}
         progressPercent={audio.progressPercent}
+        ayahProgress={audio.ayahProgress}
         hizbAyahIndex={audio.hizbAyahIndex}
         hizbAyahTotal={audio.hizbAyahTotal}
         playbackRate={audio.playbackRate}
         repeatAyah={audio.repeatAyah}
         audioError={audio.audioError}
+        settings={settings}
+        onUpdateSettings={updateSettings}
         onTogglePlay={audio.togglePlay}
         onNext={audio.nextTrack}
         onPrev={audio.prevTrack}

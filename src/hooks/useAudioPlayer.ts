@@ -1,9 +1,27 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { convertAyahSpanTo } from 'quran-meta/warsh';
 import type { WarshAyah, WarshReciter } from '../types/quran';
-import { WARSH_RECITERS, buildAyahAudioUrl, buildSurahAudioUrl } from '../data/reciters';
+import { WARSH_RECITERS, buildSurahAudioUrl } from '../data/reciters';
 import { WARSH_SURAHS } from '../data/warshMeta';
 
-const RECITER_STORAGE_KEY = 'mushaf_warsh_reciter_v1';
+const RECITER_STORAGE_KEY = 'mushaf_warsh_reciter_v2';
+
+export interface AyahTimingEntry {
+  ayahId: number;   // Warsh global ayah id (1..6214)
+  surah: number;    // 1..114
+  ayahNo: number;   // Warsh ayah number in surah
+  startMs: number;  // Exact millisecond start in Surah MP3
+  endMs: number;    // Exact millisecond end in Surah MP3
+}
+
+interface RawTimingItem {
+  a: number;
+  s: number;
+  e: number;
+}
+
+// Client-side memory cache: `${readId}:${surah}` -> RawTimingItem[]
+const clientTimingCache = new Map<string, RawTimingItem[]>();
 
 function loadSavedReciter(): WarshReciter {
   try {
@@ -13,40 +31,169 @@ function loadSavedReciter(): WarshReciter {
   } catch {
     // Ignore
   }
-  return WARSH_RECITERS[0];
+  return WARSH_RECITERS[0]; // Default: Sheikh Omar Al-Qazabri (Warsh, exact millisecond sync!)
 }
 
-interface SurahTimelineSegment {
-  ayah: WarshAyah;
-  startRatio: number; // 0..1
-  endRatio: number;   // 0..1
+async function fetchRawSurahTiming(readId: number, surah: number): Promise<RawTimingItem[]> {
+  const key = `${readId}:${surah}`;
+  const cached = clientTimingCache.get(key);
+  if (cached) return cached;
+
+  // Try fast local server cache first, then fallback directly to MP3Quran CORS API
+  const urls = [
+    `/api/ayat-timing?surah=${surah}&read=${readId}`,
+    `https://www.mp3quran.net/api/v3/ayat_timing?surah=${surah}&read=${readId}`
+  ];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (!Array.isArray(json) || json.length === 0) continue;
+      const normalized: RawTimingItem[] = json
+        .map((item: Record<string, unknown>) => ({
+          a: Number(item.a ?? item.ayah),
+          s: Number(item.s ?? item.start_time),
+          e: Number(item.e ?? item.end_time)
+        }))
+        .filter((x) => Number.isFinite(x.a) && x.a >= 1 && Number.isFinite(x.s) && Number.isFinite(x.e))
+        .sort((x, y) => x.a - y.a);
+
+      if (normalized.length > 0) {
+        clientTimingCache.set(key, normalized);
+        return normalized;
+      }
+    } catch {
+      // Try next URL
+    }
+  }
+  return [];
 }
 
-// Compute weighted proportional timeline across all ayahs in a Surah for smart full-surah sync
-function buildSurahTimeline(surahAyahs: WarshAyah[]): SurahTimelineSegment[] {
-  if (surahAyahs.length === 0) return [];
-  const weights = surahAyahs.map((a) => Math.max(10, a.plain.length + 10));
-  const total = weights.reduce((acc, w) => acc + w, 0);
-  let cursor = 0;
-  return surahAyahs.map((ayah, idx) => {
-    const startRatio = cursor / total;
-    cursor += weights[idx];
-    const endRatio = cursor / total;
-    return { ayah, startRatio, endRatio };
+// Map raw MP3Quran millisecond timings (Warsh or Hafs) onto our Warsh ayahs with 100% span accuracy
+function mapTimingsToWarshAyahs(
+  raw: RawTimingItem[],
+  surahAyahs: WarshAyah[],
+  riwayah: 'warsh' | 'hafs'
+): AyahTimingEntry[] {
+  if (raw.length === 0 || surahAyahs.length === 0) return [];
+  const byAyahNo = new Map<number, RawTimingItem>();
+  for (const r of raw) byAyahNo.set(r.a, r);
+
+  // Case 1: Native Warsh timing (same ayah count & exact 1-to-1 numbering!)
+  if (riwayah === 'warsh' && raw.length === surahAyahs.length) {
+    return surahAyahs.map((ayah) => {
+      const hit = byAyahNo.get(ayah.a);
+      return {
+        ayahId: ayah.id,
+        surah: ayah.s,
+        ayahNo: ayah.a,
+        startMs: hit ? hit.s : 0,
+        endMs: hit ? hit.e : 0
+      };
+    });
+  }
+
+  // Case 2: Hafs timing mapped accurately onto Warsh ayahs using convertAyahSpanTo
+  // Also detects when two consecutive Warsh ayahs share one Hafs ayah (e.g. Al-Fatiha 6 & 7 -> Hafs 1:7) and splits cleanly by character ratio!
+  const spans = surahAyahs.map((ayah) => {
+    try {
+      const span = convertAyahSpanTo(
+        ayah.s as Parameters<typeof convertAyahSpanTo>[0],
+        ayah.a as Parameters<typeof convertAyahSpanTo>[1],
+        'Hafs'
+      );
+      const range = span[1];
+      const startHafs = Array.isArray(range) ? range[0] : range;
+      const endHafs = Array.isArray(range) ? range[1] : range;
+      return { ayah, startHafs, endHafs };
+    } catch {
+      return { ayah, startHafs: ayah.ha, endHafs: ayah.ha };
+    }
   });
+
+  // Group Warsh ayahs that share the exact same single Hafs ayah (for proportional split)
+  const sharedGroups = new Map<string, number[]>();
+  spans.forEach((sp, idx) => {
+    if (sp.startHafs === sp.endHafs) {
+      const k = `${sp.startHafs}`;
+      const list = sharedGroups.get(k);
+      if (list) list.push(idx);
+      else sharedGroups.set(k, [idx]);
+    }
+  });
+
+  return spans.map((sp, idx) => {
+    const startRec = byAyahNo.get(sp.startHafs);
+    const endRec = byAyahNo.get(sp.endHafs);
+    if (!startRec || !endRec) {
+      return { ayahId: sp.ayah.id, surah: sp.ayah.s, ayahNo: sp.ayah.a, startMs: 0, endMs: 0 };
+    }
+
+    // If multiple Warsh ayahs map into a single Hafs ayah (e.g. 1:6 & 1:7 -> Hafs 1:7), split its ms window proportionally
+    if (sp.startHafs === sp.endHafs) {
+      const group = sharedGroups.get(`${sp.startHafs}`);
+      if (group && group.length > 1) {
+        const totalChars = group.reduce((sum, gi) => sum + Math.max(4, spans[gi].ayah.plain.length), 0);
+        const pos = group.indexOf(idx);
+        let beforeChars = 0;
+        for (let k = 0; k < pos; k++) {
+          beforeChars += Math.max(4, spans[group[k]].ayah.plain.length);
+        }
+        const myChars = Math.max(4, sp.ayah.plain.length);
+        const spanMs = Math.max(0, endRec.e - startRec.s);
+        return {
+          ayahId: sp.ayah.id,
+          surah: sp.ayah.s,
+          ayahNo: sp.ayah.a,
+          startMs: Math.round(startRec.s + (beforeChars / totalChars) * spanMs),
+          endMs: Math.round(startRec.s + ((beforeChars + myChars) / totalChars) * spanMs)
+        };
+      }
+    }
+
+    return {
+      ayahId: sp.ayah.id,
+      surah: sp.ayah.s,
+      ayahNo: sp.ayah.a,
+      startMs: startRec.s,
+      endMs: endRec.e
+    };
+  });
+}
+
+// Fast O(log n) lookup of active ayah at currentMs
+function findEntryAtMs(entries: AyahTimingEntry[], currentMs: number): AyahTimingEntry | null {
+  if (entries.length === 0) return null;
+  if (currentMs < entries[0].startMs) return entries[0];
+  let lo = 0;
+  let hi = entries.length - 1;
+  let best = entries[0];
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const item = entries[mid];
+    if (currentMs >= item.startMs && currentMs < item.endMs) {
+      return item;
+    }
+    if (currentMs < item.startMs) {
+      hi = mid - 1;
+    } else {
+      best = item;
+      lo = mid + 1;
+    }
+  }
+  return best;
 }
 
 export function useAudioPlayer(
   hizbAyahs: WarshAyah[],
   bySurah: Map<number, WarshAyah[]>,
-  currentHizb: number,
-  onNextHizb?: () => void
+  currentHizb: number
 ) {
-  // Dual-buffer Audio elements for zero-gap instant ayah transitions
-  const primaryAudioRef = useRef<HTMLAudioElement | null>(null);
-  const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
-  const preloadedUrlRef = useRef<string>('');
-  const pendingSeekRatioRef = useRef<number | null>(null);
+  // Single user-gesture-unlocked HTMLAudioElement (100% iOS Safari & Android Chrome reliable!)
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const [reciter, setReciterState] = useState<WarshReciter>(() => loadSavedReciter());
   const [isPlaying, setIsPlaying] = useState(false);
@@ -58,34 +205,28 @@ export function useAudioPlayer(
   const [playbackRate, setPlaybackRate] = useState(1);
   const [repeatAyah, setRepeatAyah] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [timingReady, setTimingReady] = useState(false);
+  const [ayahProgress, setAyahProgress] = useState(0); // 0..1 within currently recited ayah
 
-  // Fresh refs for event handlers
+  // Mutable refs for 60fps requestAnimationFrame loop without React re-render stalls
   const hizbAyahsRef = useRef(hizbAyahs);
   const bySurahRef = useRef(bySurah);
+  const reciterRef = useRef(reciter);
   const activeAyahIdRef = useRef(activeAyahId);
   const activeSurahRef = useRef(activeSurahNumber);
-  const reciterRef = useRef(reciter);
   const repeatAyahRef = useRef(repeatAyah);
   const playbackRateRef = useRef(playbackRate);
-  const onNextHizbRef = useRef(onNextHizb);
+  const currentTimingsRef = useRef<AyahTimingEntry[]>([]);
+  const pendingSeekMsRef = useRef<number | null>(null);
+  const hizbEndMsRef = useRef<number | null>(null);
 
   hizbAyahsRef.current = hizbAyahs;
   bySurahRef.current = bySurah;
+  reciterRef.current = reciter;
   activeAyahIdRef.current = activeAyahId;
   activeSurahRef.current = activeSurahNumber;
-  reciterRef.current = reciter;
   repeatAyahRef.current = repeatAyah;
   playbackRateRef.current = playbackRate;
-  onNextHizbRef.current = onNextHizb;
-
-  // Surah timeline memo for real-time full-surah highlighting
-  const activeSurahTimeline = useMemo(() => {
-    const list = bySurah.get(activeSurahNumber) ?? [];
-    return buildSurahTimeline(list);
-  }, [bySurah, activeSurahNumber]);
-
-  const activeSurahTimelineRef = useRef(activeSurahTimeline);
-  activeSurahTimelineRef.current = activeSurahTimeline;
 
   // Keep activeSurahNumber synced to current Hizb's first surah when idle
   useEffect(() => {
@@ -94,320 +235,79 @@ export function useAudioPlayer(
     }
   }, [currentHizb, hizbAyahs, isPlaying]);
 
-  // Preload upcoming ayah(s) so next ayah transition is instantaneous (<15ms)
-  const preloadNextAyahs = useCallback((currentAyahId: number, targetReciter: WarshReciter) => {
-    if (targetReciter.mode !== 'ayah') return;
-    const list = hizbAyahsRef.current;
-    const idx = list.findIndex((a) => a.id === currentAyahId);
-    if (idx === -1) return;
-
-    const nextAyah = list[idx + 1];
-    if (nextAyah && preloadAudioRef.current) {
-      const nextUrl = buildAyahAudioUrl(targetReciter, nextAyah.hs, nextAyah.ha);
-      if (preloadedUrlRef.current !== nextUrl) {
-        preloadedUrlRef.current = nextUrl;
-        preloadAudioRef.current.src = nextUrl;
-        preloadAudioRef.current.preload = 'auto';
-        preloadAudioRef.current.load();
-      }
-    }
-
-    // Warm browser HTTP cache for ayah +2 quietly
-    const lookahead = list[idx + 2];
-    if (lookahead) {
-      const lookaheadUrl = buildAyahAudioUrl(targetReciter, lookahead.hs, lookahead.ha);
-      fetch(lookaheadUrl, { mode: 'no-cors', cache: 'force-cache' }).catch(() => {});
-    }
-  }, []);
-
-  // Pre-warm first ayah of current Hizb as soon as user opens a Hizb!
+  // Pre-fetch millisecond timing JSON for all surahs in the current Hizb as soon as the Hizb opens!
   useEffect(() => {
-    if (reciter.mode === 'ayah' && hizbAyahs.length > 0 && !isPlaying && preloadAudioRef.current) {
-      const first = hizbAyahs[0];
-      const url = buildAyahAudioUrl(reciter, first.hs, first.ha);
-      if (preloadedUrlRef.current !== url) {
-        preloadedUrlRef.current = url;
-        preloadAudioRef.current.src = url;
-        preloadAudioRef.current.preload = 'auto';
-        preloadAudioRef.current.load();
-      }
-    }
-  }, [currentHizb, hizbAyahs, reciter, isPlaying]);
+    if (hizbAyahs.length === 0) return;
+    const surahsInHizb = Array.from(new Set(hizbAyahs.map((a) => a.s)));
+    surahsInHizb.slice(0, 4).forEach((s) => {
+      fetchRawSurahTiming(reciter.timingReadId, s).catch(() => {});
+    });
+  }, [currentHizb, hizbAyahs, reciter]);
 
-  const attachAudioListeners = useCallback(
-    (audio: HTMLAudioElement) => {
-      const handleTimeUpdate = () => {
-        const ct = audio.currentTime || 0;
-        const dur = audio.duration || 0;
-        setCurrentTime(ct);
-
-        // Real-time text sync even for full-surah Moroccan reciters (Omar Al-Qazabri, Laayoun El Kouchi, etc.)
-        if (reciterRef.current.mode === 'surah' && dur > 0) {
-          const surahNo = activeSurahRef.current;
-          const basmalaOffset = surahNo === 9 ? 0 : Math.min(4.2, dur * 0.08);
-          const effectiveDur = Math.max(1, dur - basmalaOffset);
-          const ratio = Math.max(0, Math.min(0.9999, (ct - basmalaOffset) / effectiveDur));
-          const timeline = activeSurahTimelineRef.current;
-          if (timeline.length > 0) {
-            // Binary search for fast O(log n) lookup on every timeupdate
-            let lo = 0;
-            let hi = timeline.length - 1;
-            let matched = timeline[0];
-            while (lo <= hi) {
-              const mid = (lo + hi) >> 1;
-              if (ratio < timeline[mid].startRatio) {
-                hi = mid - 1;
-              } else if (ratio >= timeline[mid].endRatio) {
-                lo = mid + 1;
-              } else {
-                matched = timeline[mid];
-                break;
-              }
-            }
-            if (matched && matched.ayah.id !== activeAyahIdRef.current) {
-              setActiveAyahId(matched.ayah.id);
-            }
-          }
-        }
-      };
-
-      const handleLoadedMetadata = () => {
-        const dur = audio.duration || 0;
-        setDuration(dur);
-        if (pendingSeekRatioRef.current !== null && dur > 0) {
-          const surahNo = activeSurahRef.current;
-          const basmalaOffset = surahNo === 9 ? 0 : Math.min(4.2, dur * 0.08);
-          const targetSec = basmalaOffset + pendingSeekRatioRef.current * Math.max(1, dur - basmalaOffset);
-          audio.currentTime = Math.max(0, Math.min(dur - 0.5, targetSec));
-          pendingSeekRatioRef.current = null;
-        }
-      };
-
-      const handleWaiting = () => setIsBuffering(true);
-      const handleCanPlay = () => setIsBuffering(false);
-      const handlePlaying = () => {
-        setIsBuffering(false);
-        setIsPlaying(true);
-      };
-      const handlePause = () => {
-        // Ignore pause events from the inactive buffer
-        if (audio === primaryAudioRef.current) {
-          setIsPlaying(false);
-        }
-      };
-      const handleError = () => {
-        if (audio !== primaryAudioRef.current) return;
-        setIsBuffering(false);
-        setIsPlaying(false);
-        setAudioError('تعذر تحميل التلاوة الصوتية حالياً. جرّب قارئاً آخر أو تحقق من الاتصال.');
-      };
-
-      const handleEnded = () => {
-        if (audio !== primaryAudioRef.current) return;
-        const currentReciter = reciterRef.current;
-        if (currentReciter.mode === 'ayah') {
-          const list = hizbAyahsRef.current;
-          const currId = activeAyahIdRef.current;
-          const idx = list.findIndex((a) => a.id === currId);
-          if (idx === -1) {
-            setIsPlaying(false);
-            return;
-          }
-          if (repeatAyahRef.current) {
-            audio.currentTime = 0;
-            audio.play().catch(() => setIsPlaying(false));
-            return;
-          }
-          if (idx + 1 < list.length) {
-            const nextAyah = list[idx + 1];
-            const nextUrl = buildAyahAudioUrl(currentReciter, nextAyah.hs, nextAyah.ha);
-
-            // Instant zero-gap swap if next ayah is already preloaded in preloadAudioRef!
-            if (preloadAudioRef.current && preloadedUrlRef.current === nextUrl) {
-              const oldPrimary = primaryAudioRef.current;
-              const readyNext = preloadAudioRef.current;
-              primaryAudioRef.current = readyNext;
-              preloadAudioRef.current = oldPrimary;
-              preloadedUrlRef.current = '';
-
-              setAudioError(null);
-              setActiveAyahId(nextAyah.id);
-              setActiveSurahNumber(nextAyah.s);
-              setCurrentTime(0);
-              setDuration(readyNext.duration || 0);
-              readyNext.playbackRate = playbackRateRef.current;
-              readyNext
-                .play()
-                .then(() => {
-                  setIsPlaying(true);
-                  setIsBuffering(false);
-                })
-                .catch(() => setIsPlaying(false));
-
-              preloadNextAyahs(nextAyah.id, currentReciter);
-              return;
-            }
-
-            // Standard fallback if not yet preloaded
-            setActiveAyahId(nextAyah.id);
-            setActiveSurahNumber(nextAyah.s);
-            setCurrentTime(0);
-            setIsBuffering(true);
-            audio.src = nextUrl;
-            audio.playbackRate = playbackRateRef.current;
-            audio
-              .play()
-              .then(() => {
-                setIsPlaying(true);
-                setIsBuffering(false);
-              })
-              .catch(() => {
-                setIsPlaying(false);
-                setIsBuffering(false);
-              });
-            preloadNextAyahs(nextAyah.id, currentReciter);
-          } else {
-            setIsPlaying(false);
-            setActiveAyahId(null);
-          }
-        } else {
-          if (repeatAyahRef.current) {
-            audio.currentTime = 0;
-            audio.play().catch(() => setIsPlaying(false));
-          } else {
-            setIsPlaying(false);
-          }
-        }
-      };
-
-      audio.addEventListener('timeupdate', handleTimeUpdate);
-      audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.addEventListener('waiting', handleWaiting);
-      audio.addEventListener('canplay', handleCanPlay);
-      audio.addEventListener('playing', handlePlaying);
-      audio.addEventListener('pause', handlePause);
-      audio.addEventListener('ended', handleEnded);
-      audio.addEventListener('error', handleError);
-
-      return () => {
-        audio.removeEventListener('timeupdate', handleTimeUpdate);
-        audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-        audio.removeEventListener('waiting', handleWaiting);
-        audio.removeEventListener('canplay', handleCanPlay);
-        audio.removeEventListener('playing', handlePlaying);
-        audio.removeEventListener('pause', handlePause);
-        audio.removeEventListener('ended', handleEnded);
-        audio.removeEventListener('error', handleError);
-      };
-    },
-    [preloadNextAyahs]
-  );
-
-  // Initialize dual HTMLAudioElement pool
-  useEffect(() => {
-    const a1 = new Audio();
-    const a2 = new Audio();
-    a1.preload = 'auto';
-    a2.preload = 'auto';
-    primaryAudioRef.current = a1;
-    preloadAudioRef.current = a2;
-
-    const cleanup1 = attachAudioListeners(a1);
-    const cleanup2 = attachAudioListeners(a2);
-
-    return () => {
-      a1.pause();
-      a2.pause();
-      cleanup1();
-      cleanup2();
-    };
-  }, [attachAudioListeners]);
-
-  const playAyahInternal = useCallback(
-    (ayah: WarshAyah, targetReciter: WarshReciter) => {
-      const targetUrl = buildAyahAudioUrl(targetReciter, ayah.hs, ayah.ha);
-      setAudioError(null);
-      setActiveAyahId(ayah.id);
-      setActiveSurahNumber(ayah.s);
-      setCurrentTime(0);
-
-      // Check if preloaded buffer already has this exact ayah ready!
-      if (preloadAudioRef.current && preloadedUrlRef.current === targetUrl) {
-        primaryAudioRef.current?.pause();
-        const oldPrimary = primaryAudioRef.current;
-        const readyAudio = preloadAudioRef.current;
-        primaryAudioRef.current = readyAudio;
-        preloadAudioRef.current = oldPrimary;
-        preloadedUrlRef.current = '';
-
-        readyAudio.currentTime = 0;
-        readyAudio.playbackRate = playbackRateRef.current;
-        setDuration(readyAudio.duration || 0);
-        readyAudio
-          .play()
-          .then(() => {
-            setIsPlaying(true);
-            setIsBuffering(false);
-          })
-          .catch(() => {
-            setIsPlaying(false);
-            setIsBuffering(false);
-          });
-        preloadNextAyahs(ayah.id, targetReciter);
-        return;
-      }
-
-      const audio = primaryAudioRef.current;
+  const loadSurahAndPlay = useCallback(
+    async (surahNumber: number, targetReciter: WarshReciter, targetAyah?: WarshAyah) => {
+      const audio = audioRef.current;
       if (!audio) return;
-      setIsBuffering(true);
-      audio.src = targetUrl;
-      audio.playbackRate = playbackRateRef.current;
-      audio
-        .play()
-        .then(() => {
-          setIsPlaying(true);
-          setIsBuffering(false);
-        })
-        .catch((err) => {
-          console.error('Audio play failed:', err);
-          setIsPlaying(false);
-          setIsBuffering(false);
-          setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو جرّب قارئاً آخر.');
-        });
 
-      preloadNextAyahs(ayah.id, targetReciter);
-    },
-    [preloadNextAyahs]
-  );
-
-  const playSurahInternal = useCallback(
-    (surahNumber: number, targetReciter: WarshReciter, targetAyah?: WarshAyah) => {
-      const audio = primaryAudioRef.current;
-      if (!audio) return;
       const url = buildSurahAudioUrl(targetReciter, surahNumber);
+      const surahAyahs = bySurahRef.current.get(surahNumber) ?? [];
+      const hizbList = hizbAyahsRef.current;
+      const chosenAyah = targetAyah ?? hizbList.find((a) => a.s === surahNumber) ?? surahAyahs[0];
+
       setAudioError(null);
       setActiveSurahNumber(surahNumber);
-
-      // Calculate seek ratio if user tapped a specific ayah inside this Surah
-      const surahAyahs = bySurahRef.current.get(surahNumber) ?? [];
-      const timeline = buildSurahTimeline(surahAyahs);
-      let seekRatio: number | null = null;
-      if (targetAyah) {
-        setActiveAyahId(targetAyah.id);
-        const seg = timeline.find((t) => t.ayah.id === targetAyah.id);
-        if (seg) seekRatio = seg.startRatio;
-      } else if (surahAyahs.length > 0) {
-        setActiveAyahId(surahAyahs[0].id);
+      if (chosenAyah) {
+        setActiveAyahId(chosenAyah.id);
+        activeAyahIdRef.current = chosenAyah.id;
       }
 
-      // If same Surah is already loaded, seek instantaneously without reloading MP3!
-      if (audio.src === url && audio.duration > 0) {
-        if (seekRatio !== null) {
-          const basmalaOffset = surahNumber === 9 ? 0 : Math.min(4.2, audio.duration * 0.08);
-          audio.currentTime = basmalaOffset + seekRatio * Math.max(1, audio.duration - basmalaOffset);
-        } else {
-          audio.currentTime = 0;
+      const applyMappedTimings = (rawTimings: RawTimingItem[]) => {
+        const mapped = mapTimingsToWarshAyahs(rawTimings, surahAyahs, targetReciter.riwayah);
+        currentTimingsRef.current = mapped;
+        setTimingReady(mapped.length > 0);
+
+        const lastAyahOfSurahInHizb = [...hizbList].reverse().find((a) => a.s === surahNumber);
+        const lastEntryInHizb = lastAyahOfSurahInHizb
+          ? mapped.find((m) => m.ayahId === lastAyahOfSurahInHizb.id)
+          : null;
+        const isLastSurahOfHizb =
+          hizbList.length > 0 && hizbList[hizbList.length - 1].s === surahNumber;
+        hizbEndMsRef.current =
+          isLastSurahOfHizb && lastEntryInHizb && lastEntryInHizb.endMs > 0
+            ? lastEntryInHizb.endMs
+            : null;
+
+        let startMs = 0;
+        if (chosenAyah) {
+          const entry = mapped.find((m) => m.ayahId === chosenAyah.id);
+          if (entry && entry.startMs >= 0) startMs = entry.startMs;
         }
+        return startMs;
+      };
+
+      const cacheKey = `${targetReciter.timingReadId}:${surahNumber}`;
+      const cachedRaw = clientTimingCache.get(cacheKey);
+
+      // SYNCHRONOUS FAST-PATH (already pre-cached on Hizb load -> 0ms delay & 100% iOS gesture-safe!)
+      if (cachedRaw) {
+        const startMs = applyMappedTimings(cachedRaw);
+        if (audio.src === url && audio.readyState >= 1) {
+          audio.currentTime = startMs / 1000;
+          setCurrentTime(startMs / 1000);
+          audio.playbackRate = playbackRateRef.current;
+          audio
+            .play()
+            .then(() => {
+              setIsPlaying(true);
+              setIsBuffering(false);
+            })
+            .catch(() => setIsPlaying(false));
+          return;
+        }
+
+        pendingSeekMsRef.current = startMs;
+        setIsBuffering(true);
+        audio.src = url;
         audio.playbackRate = playbackRateRef.current;
         audio
           .play()
@@ -415,31 +315,180 @@ export function useAudioPlayer(
             setIsPlaying(true);
             setIsBuffering(false);
           })
-          .catch(() => setIsPlaying(false));
+          .catch((err) => {
+            console.error('Audio play error:', err);
+            setIsPlaying(false);
+            setIsBuffering(false);
+            setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو جرّب قارئاً آخر.');
+          });
         return;
       }
 
-      pendingSeekRatioRef.current = seekRatio;
+      // COLD CACHE PATH: Start audio.play() synchronously inside user gesture first (unlocks iOS Safari),
+      // while fetching exact millisecond timing JSON in parallel, then snap immediately to startMs!
       setIsBuffering(true);
-      audio.src = url;
+      if (audio.src !== url) {
+        audio.src = url;
+      }
       audio.playbackRate = playbackRateRef.current;
-      audio
-        .play()
+      const playPromise = audio.play();
+
+      const rawTimings = await fetchRawSurahTiming(targetReciter.timingReadId, surahNumber);
+      const startMs = applyMappedTimings(rawTimings);
+
+      if (audio.readyState >= 1 && audio.duration > 0) {
+        const targetSec = Math.max(0, Math.min(audio.duration - 0.25, startMs / 1000));
+        audio.currentTime = targetSec;
+        setCurrentTime(targetSec);
+      } else {
+        pendingSeekMsRef.current = startMs;
+      }
+
+      playPromise
         .then(() => {
           setIsPlaying(true);
           setIsBuffering(false);
         })
         .catch((err) => {
-          console.error('Surah audio play failed:', err);
+          console.error('Audio play error:', err);
           setIsPlaying(false);
           setIsBuffering(false);
-          setAudioError('تعذر تشغيل تلاوة السورة. يرجى المحاولة مرة أخرى أو اختيار قارئ آخر.');
+          setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو جرّب قارئاً آخر.');
         });
     },
     []
   );
 
-  // Update MediaSession metadata for mobile lock-screen controls
+  // Initialize singleton Audio element & event handlers
+  useEffect(() => {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audioRef.current = audio;
+
+    const handleLoadedMetadata = () => {
+      const dur = audio.duration || 0;
+      setDuration(dur);
+      if (pendingSeekMsRef.current !== null && dur > 0) {
+        const targetSec = Math.max(0, Math.min(dur - 0.25, pendingSeekMsRef.current / 1000));
+        audio.currentTime = targetSec;
+        setCurrentTime(targetSec);
+        pendingSeekMsRef.current = null;
+      }
+    };
+
+    const handleTimeUpdate = () => {
+      setCurrentTime(audio.currentTime || 0);
+    };
+
+    const handleWaiting = () => setIsBuffering(true);
+    const handleCanPlay = () => setIsBuffering(false);
+    const handlePlaying = () => {
+      setIsBuffering(false);
+      setIsPlaying(true);
+    };
+    const handlePause = () => setIsPlaying(false);
+    const handleError = () => {
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setAudioError('تعذر تحميل الملف الصوتي حالياً. جرّب قارئاً آخر أو أعد المحاولة.');
+    };
+
+    const handleEnded = () => {
+      // Check if the current Hizb continues into the next Surah!
+      const list = hizbAyahsRef.current;
+      const currSurah = activeSurahRef.current;
+      const surahsInHizb = Array.from(new Set(list.map((a) => a.s)));
+      const sIdx = surahsInHizb.indexOf(currSurah);
+      if (sIdx >= 0 && sIdx + 1 < surahsInHizb.length) {
+        const nextSurah = surahsInHizb[sIdx + 1];
+        const firstAyahOfNextSurah = list.find((a) => a.s === nextSurah);
+        loadSurahAndPlay(nextSurah, reciterRef.current, firstAyahOfNextSurah);
+      } else {
+        setIsPlaying(false);
+      }
+    };
+
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('timeupdate', handleTimeUpdate);
+    audio.addEventListener('waiting', handleWaiting);
+    audio.addEventListener('canplay', handleCanPlay);
+    audio.addEventListener('playing', handlePlaying);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
+
+    return () => {
+      audio.pause();
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('timeupdate', handleTimeUpdate);
+      audio.removeEventListener('waiting', handleWaiting);
+      audio.removeEventListener('canplay', handleCanPlay);
+      audio.removeEventListener('playing', handlePlaying);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
+    };
+  }, [loadSurahAndPlay]);
+
+  // 60 FPS requestAnimationFrame loop for exact millisecond audio <-> text highlight synchronization!
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
+    }
+
+    const tick = () => {
+      const audio = audioRef.current;
+      const entries = currentTimingsRef.current;
+
+      if (audio && !audio.paused && entries.length > 0) {
+        const nowMs = audio.currentTime * 1000;
+
+        // Repeat active ayah seamlessly when repeatAyah is ON
+        if (repeatAyahRef.current && activeAyahIdRef.current !== null) {
+          const activeEntry = entries.find((e) => e.ayahId === activeAyahIdRef.current);
+          if (activeEntry && activeEntry.endMs > activeEntry.startMs && nowMs >= activeEntry.endMs - 40) {
+            audio.currentTime = activeEntry.startMs / 1000;
+            rafRef.current = requestAnimationFrame(tick);
+            return;
+          }
+        }
+
+        // Stop cleanly at end of current Hizb if the Surah extends beyond the Hizb
+        if (hizbEndMsRef.current !== null && nowMs >= hizbEndMsRef.current + 120) {
+          audio.pause();
+          setIsPlaying(false);
+          return;
+        }
+
+        const matched = findEntryAtMs(entries, nowMs);
+        if (matched) {
+          if (matched.ayahId !== activeAyahIdRef.current) {
+            activeAyahIdRef.current = matched.ayahId;
+            setActiveAyahId(matched.ayahId);
+          }
+          const span = Math.max(1, matched.endMs - matched.startMs);
+          const pct = Math.max(0, Math.min(1, (nowMs - matched.startMs) / span));
+          setAyahProgress(pct);
+        }
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [isPlaying]);
+
+  // Update MediaSession metadata for mobile lock screen & notification controls
   useEffect(() => {
     if ('mediaSession' in navigator) {
       const surah = WARSH_SURAHS[activeSurahNumber - 1];
@@ -458,118 +507,87 @@ export function useAudioPlayer(
       } catch {
         // Ignore
       }
-      preloadedUrlRef.current = '';
       setReciterState(nextReciter);
       setAudioError(null);
       if (isPlaying) {
-        const currentTarget =
-          hizbAyahs.find((a) => a.id === activeAyahId) ?? hizbAyahs[0];
-        if (nextReciter.mode === 'ayah') {
-          if (currentTarget) playAyahInternal(currentTarget, nextReciter);
-        } else {
-          const surahNo = currentTarget?.s ?? activeSurahNumber;
-          playSurahInternal(surahNo, nextReciter, currentTarget);
-        }
+        const currentAyah = hizbAyahs.find((a) => a.id === activeAyahId) ?? hizbAyahs[0];
+        const targetSurah = currentAyah?.s ?? activeSurahNumber;
+        loadSurahAndPlay(targetSurah, nextReciter, currentAyah);
       }
     },
-    [isPlaying, hizbAyahs, activeAyahId, activeSurahNumber, playAyahInternal, playSurahInternal]
+    [isPlaying, hizbAyahs, activeAyahId, activeSurahNumber, loadSurahAndPlay]
   );
 
   const togglePlay = useCallback(() => {
-    const audio = primaryAudioRef.current;
+    const audio = audioRef.current;
     if (!audio) return;
     if (isPlaying) {
       audio.pause();
       return;
     }
-    if (audio.src && audio.currentTime > 0 && !audio.ended) {
+    const targetAyah = hizbAyahs.find((a) => a.id === activeAyahId) ?? hizbAyahs[0];
+    const targetSurah = targetAyah?.s ?? activeSurahNumber;
+    const expectedUrl = buildSurahAudioUrl(reciter, targetSurah);
+    if (audio.src === expectedUrl && audio.currentTime > 0 && !audio.ended) {
       audio.play().catch(() => setIsPlaying(false));
       return;
     }
-    const target = hizbAyahs.find((a) => a.id === activeAyahId) ?? hizbAyahs[0];
-    if (reciter.mode === 'ayah') {
-      if (target) playAyahInternal(target, reciter);
-    } else {
-      const surahNo = target?.s ?? activeSurahNumber;
-      playSurahInternal(surahNo, reciter, target);
-    }
-  }, [isPlaying, reciter, hizbAyahs, activeAyahId, activeSurahNumber, playAyahInternal, playSurahInternal]);
+    loadSurahAndPlay(targetSurah, reciter, targetAyah);
+  }, [isPlaying, reciter, hizbAyahs, activeAyahId, activeSurahNumber, loadSurahAndPlay]);
 
   const playFromAyah = useCallback(
     (ayah: WarshAyah) => {
-      if (reciter.mode === 'ayah') {
-        playAyahInternal(ayah, reciter);
-      } else {
-        playSurahInternal(ayah.s, reciter, ayah);
-      }
+      loadSurahAndPlay(ayah.s, reciter, ayah);
     },
-    [reciter, playAyahInternal, playSurahInternal]
+    [reciter, loadSurahAndPlay]
   );
 
   const playSurah = useCallback(
     (surahNumber: number) => {
-      if (reciter.mode === 'surah') {
-        playSurahInternal(surahNumber, reciter);
-      } else {
-        const firstInSurah =
-          hizbAyahs.find((a) => a.s === surahNumber) ??
-          (bySurahRef.current.get(surahNumber) ?? [])[0] ??
-          hizbAyahs[0];
-        if (firstInSurah) playAyahInternal(firstInSurah, reciter);
-      }
+      const firstAyah = (bySurahRef.current.get(surahNumber) ?? [])[0];
+      loadSurahAndPlay(surahNumber, reciter, firstAyah);
     },
-    [reciter, hizbAyahs, playSurahInternal, playAyahInternal]
+    [reciter, loadSurahAndPlay]
   );
 
   const nextTrack = useCallback(() => {
-    if (reciter.mode === 'ayah') {
-      const idx = hizbAyahs.findIndex((a) => a.id === activeAyahId);
-      if (idx >= 0 && idx + 1 < hizbAyahs.length) {
-        playAyahInternal(hizbAyahs[idx + 1], reciter);
-      } else if (hizbAyahs.length > 0 && idx === -1) {
-        playAyahInternal(hizbAyahs[0], reciter);
-      }
-    } else {
-      const nextSurah = Math.min(114, activeSurahNumber + 1);
-      playSurahInternal(nextSurah, reciter);
+    const idx = hizbAyahs.findIndex((a) => a.id === activeAyahId);
+    if (idx >= 0 && idx + 1 < hizbAyahs.length) {
+      const nextAyah = hizbAyahs[idx + 1];
+      loadSurahAndPlay(nextAyah.s, reciter, nextAyah);
+    } else if (hizbAyahs.length > 0 && idx === -1) {
+      loadSurahAndPlay(hizbAyahs[0].s, reciter, hizbAyahs[0]);
     }
-  }, [reciter, hizbAyahs, activeAyahId, activeSurahNumber, playAyahInternal, playSurahInternal]);
+  }, [hizbAyahs, activeAyahId, reciter, loadSurahAndPlay]);
 
   const prevTrack = useCallback(() => {
-    if (reciter.mode === 'ayah') {
-      const idx = hizbAyahs.findIndex((a) => a.id === activeAyahId);
-      if (idx > 0) {
-        playAyahInternal(hizbAyahs[idx - 1], reciter);
-      }
-    } else {
-      const prevSurah = Math.max(1, activeSurahNumber - 1);
-      playSurahInternal(prevSurah, reciter);
+    const idx = hizbAyahs.findIndex((a) => a.id === activeAyahId);
+    if (idx > 0) {
+      const prevAyah = hizbAyahs[idx - 1];
+      loadSurahAndPlay(prevAyah.s, reciter, prevAyah);
     }
-  }, [reciter, hizbAyahs, activeAyahId, activeSurahNumber, playAyahInternal, playSurahInternal]);
+  }, [hizbAyahs, activeAyahId, reciter, loadSurahAndPlay]);
 
   const seekTo = useCallback((seconds: number) => {
-    const audio = primaryAudioRef.current;
+    const audio = audioRef.current;
     if (!audio || !Number.isFinite(seconds)) return;
     audio.currentTime = seconds;
     setCurrentTime(seconds);
+    const matched = findEntryAtMs(currentTimingsRef.current, seconds * 1000);
+    if (matched) {
+      activeAyahIdRef.current = matched.ayahId;
+      setActiveAyahId(matched.ayahId);
+    }
   }, []);
 
   const cyclePlaybackRate = useCallback(() => {
     const rates = [0.75, 1, 1.25, 1.5];
     const nextRate = rates[(rates.indexOf(playbackRate) + 1) % rates.length];
     setPlaybackRate(nextRate);
-    if (primaryAudioRef.current) {
-      primaryAudioRef.current.playbackRate = nextRate;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = nextRate;
     }
   }, [playbackRate]);
-
-  const stopAudio = useCallback(() => {
-    primaryAudioRef.current?.pause();
-    preloadAudioRef.current?.pause();
-    if (primaryAudioRef.current) primaryAudioRef.current.currentTime = 0;
-    setIsPlaying(false);
-    setActiveAyahId(null);
-  }, []);
 
   const hizbAyahIndex = useMemo(() => {
     if (!activeAyahId) return 0;
@@ -584,11 +602,13 @@ export function useAudioPlayer(
     setReciter,
     isPlaying,
     isBuffering,
+    timingReady,
     activeAyahId,
     activeSurahNumber,
     currentTime,
     duration,
     progressPercent,
+    ayahProgress,
     hizbAyahIndex,
     hizbAyahTotal: hizbAyahs.length,
     playbackRate,
@@ -601,7 +621,6 @@ export function useAudioPlayer(
     nextTrack,
     prevTrack,
     seekTo,
-    cyclePlaybackRate,
-    stopAudio
+    cyclePlaybackRate
   };
 }

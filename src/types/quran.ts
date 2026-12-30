@@ -16,15 +16,13 @@ export interface WarshAyah {
   ms?: 1;           // Contains inline ۞ marker
 }
 
-export type ReciterMode = 'ayah' | 'surah';
-
 export interface WarshReciter {
   id: string;
   nameAr: string;
   originAr: string;
   styleAr: string;
-  mode: ReciterMode;
   riwayah: 'warsh' | 'hafs';
+  timingReadId: number; // Official MP3Quran ayat_timing read ID (millisecond precision)
   baseUrl: string;
   featured?: boolean;
 }

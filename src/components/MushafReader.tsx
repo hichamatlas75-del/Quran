@@ -395,7 +395,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--emerald-deep)] text-white text-xs font-bold hover:opacity-95 cursor-pointer"
             >
               <Volume2 className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">{reciter.mode === 'ayah' ? 'تلاوة' : 'تشغيل'}</span>
+              <span className="hidden xs:inline">تلاوة</span>
             </button>
 
             <button
