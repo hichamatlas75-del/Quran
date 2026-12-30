@@ -59,10 +59,11 @@ const DEFAULT_CHALLENGE: DailyChallengeState = {
 };
 
 const DEFAULT_SETTINGS: ReaderSettings = {
-  fontSizeRem: 1.95,
+  fontSizeRem: 1.85,
   readingMode: 'mushaf',
   showThumnMarkers: true,
-  autoScrollAudio: true
+  autoScrollAudio: true,
+  tapToPlay: true
 };
 
 export interface LastReadPosition {
@@ -78,9 +79,10 @@ export function useDailyChallenge() {
   const [lastRead, setLastRead] = useState<LastReadPosition>(() =>
     readJson(LAST_READ_KEY, { hizb: 1 })
   );
-  const [settings, setSettings] = useState<ReaderSettings>(() =>
-    readJson(SETTINGS_KEY, DEFAULT_SETTINGS)
-  );
+  const [settings, setSettings] = useState<ReaderSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...readJson<Partial<ReaderSettings>>(SETTINGS_KEY, DEFAULT_SETTINGS)
+  }));
 
   useEffect(() => {
     writeJson(CHALLENGE_KEY, challenge);

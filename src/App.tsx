@@ -15,7 +15,7 @@ import { toArabicDigits } from './components/Ornaments';
 
 export function App() {
   const { resolvedTheme, toggleTheme } = useTheme();
-  const { byHizb, byId, loading, error, searchAyahs } = useWarshData();
+  const { byHizb, bySurah, byId, loading, error, searchAyahs } = useWarshData();
   const {
     challenge,
     stats,
@@ -31,6 +31,7 @@ export function App() {
   } = useDailyChallenge();
 
   const [activeTab, setActiveTab] = useState<AppTab>('reader');
+  const [focusMode, setFocusMode] = useState(false);
   const [currentHizb, setCurrentHizb] = useState<number>(() =>
     lastRead.hizb >= 1 && lastRead.hizb <= 60 ? lastRead.hizb : 1
   );
@@ -48,7 +49,7 @@ export function App() {
     [saveLastRead]
   );
 
-  const audio = useAudioPlayer(currentHizbAyahs, currentHizb, () => {
+  const audio = useAudioPlayer(currentHizbAyahs, bySurah, currentHizb, () => {
     if (currentHizb < 60) handleChangeHizb(currentHizb + 1);
   });
 
@@ -102,24 +103,29 @@ export function App() {
   const activeAyah = audio.activeAyahId ? byId.get(audio.activeAyahId) ?? null : null;
 
   return (
-    <div className="min-h-screen flex flex-col pb-28 sm:pb-24">
-      <Header
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        currentHizb={currentHizb}
-        streak={stats.streak}
-        isTodayDone={stats.isTodayDone}
-        completedCount={stats.completedCount}
-        resolvedTheme={resolvedTheme}
-        onToggleTheme={toggleTheme}
-        onOpenSearch={() => setSearchOpen(true)}
-        settings={settings}
-        onUpdateSettings={updateSettings}
-        bookmarks={bookmarks}
-        onJumpToAyah={handleJumpToHizbOrAyah}
-      />
+    <div className="min-h-screen flex flex-col pb-24 sm:pb-24">
+      {!focusMode && (
+        <Header
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            if (tab !== 'reader') setFocusMode(false);
+          }}
+          currentHizb={currentHizb}
+          streak={stats.streak}
+          isTodayDone={stats.isTodayDone}
+          completedCount={stats.completedCount}
+          resolvedTheme={resolvedTheme}
+          onToggleTheme={toggleTheme}
+          onOpenSearch={() => setSearchOpen(true)}
+          settings={settings}
+          onUpdateSettings={updateSettings}
+          bookmarks={bookmarks}
+          onJumpToAyah={handleJumpToHizbOrAyah}
+        />
+      )}
 
-      <main id="main-content" className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-5 py-5 sm:py-7">
+      <main id="main-content" className="flex-1 w-full max-w-6xl mx-auto px-2 sm:px-5 py-3 sm:py-7">
         {activeTab === 'reader' && (
           <MushafReader
             currentHizb={currentHizb}
@@ -133,6 +139,7 @@ export function App() {
             bookmarkSet={bookmarkSet}
             isHizbCompleted={Boolean(challenge.completedHizbs[currentHizb])}
             isSuggestedToday={stats.suggestedHizb === currentHizb}
+            focusMode={focusMode}
             targetAyahId={targetAyahId}
             onClearTargetAyah={() => setTargetAyahId(null)}
             onChangeHizb={handleChangeHizb}
@@ -141,6 +148,7 @@ export function App() {
             onTogglePlay={audio.togglePlay}
             onToggleBookmark={toggleBookmark}
             onToggleHizbComplete={toggleHizbComplete}
+            onToggleFocusMode={() => setFocusMode((f) => !f)}
           />
         )}
 
@@ -182,6 +190,9 @@ export function App() {
         currentHizb={currentHizb}
         currentTime={audio.currentTime}
         duration={audio.duration}
+        progressPercent={audio.progressPercent}
+        hizbAyahIndex={audio.hizbAyahIndex}
+        hizbAyahTotal={audio.hizbAyahTotal}
         playbackRate={audio.playbackRate}
         repeatAyah={audio.repeatAyah}
         audioError={audio.audioError}

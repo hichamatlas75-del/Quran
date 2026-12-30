@@ -181,14 +181,44 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Ornamental Moroccan Mushaf Page Frame */
+button,
+select,
+a,
+.ayah-inline {
+  touch-action: manipulation;
+}
+
+/* Ornamental Moroccan Mushaf Page Frame (compact on mobile, generous on desktop) */
 .mushaf-page {
   background-color: var(--bg-surface);
-  border: 2px solid var(--border-ornate);
+  border: 1.5px solid var(--border-ornate);
   box-shadow:
-    0 20px 50px -20px color-mix(in srgb, #000 22%, transparent),
-    inset 0 0 0 6px var(--bg-surface),
-    inset 0 0 0 7.5px color-mix(in srgb, var(--gold-primary) 42%, transparent);
+    0 16px 40px -20px color-mix(in srgb, #000 22%, transparent),
+    inset 0 0 0 3px var(--bg-surface),
+    inset 0 0 0 4.5px color-mix(in srgb, var(--gold-primary) 38%, transparent);
+}
+
+@media (min-width: 640px) {
+  .mushaf-page {
+    border-width: 2px;
+    box-shadow:
+      0 20px 50px -20px color-mix(in srgb, #000 22%, transparent),
+      inset 0 0 0 6px var(--bg-surface),
+      inset 0 0 0 7.5px color-mix(in srgb, var(--gold-primary) 42%, transparent);
+  }
+}
+
+/* Responsive Warsh typography scale (comfortably sized on narrow 360px phones) */
+.warsh-reading-text {
+  font-size: calc(var(--mushaf-fs, 1.85rem) * 0.86);
+  line-height: 2.25;
+}
+
+@media (min-width: 640px) {
+  .warsh-reading-text {
+    font-size: var(--mushaf-fs, 1.85rem);
+    line-height: 2.38;
+  }
 }
 
 /* Illuminated Andalusian Surah Banner */
@@ -207,25 +237,45 @@ body {
 
 /* Illuminated Ayah Hover & Active Recitation Glow */
 .ayah-inline {
-  border-radius: 0.45rem;
-  padding-inline: 0.18rem;
-  padding-block: 0.08rem;
-  transition: background-color 180ms ease, box-shadow 180ms ease;
+  border-radius: 0.5rem;
+  padding-inline: 0.2rem;
+  padding-block: 0.1rem;
+  transition: background-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
   cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .ayah-inline:hover {
-  background-color: color-mix(in srgb, var(--gold-primary) 14%, transparent);
+  background-color: color-mix(in srgb, var(--gold-primary) 13%, transparent);
 }
 
 .ayah-inline-active {
-  background-color: color-mix(in srgb, var(--gold-primary) 24%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold-primary) 45%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--gold-primary) 26%, transparent),
+    color-mix(in srgb, var(--emerald-rich) 18%, transparent)
+  );
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--gold-primary) 55%, transparent);
 }
 
 .ayah-inline-bookmarked {
   background-color: color-mix(in srgb, var(--emerald-rich) 14%, transparent);
   border-bottom: 2px dotted var(--emerald-rich);
+}
+
+/* Hide scrollbars cleanly for horizontal swipeable mobile strips */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe area bottom padding for iOS/Android gesture bars */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 /* Accessible Focus Indicators */

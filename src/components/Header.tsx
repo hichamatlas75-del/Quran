@@ -317,6 +317,15 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Checkboxes */}
               <div className="space-y-2.5 pt-1 border-t border-[var(--border-subtle)]">
                 <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer">
+                  <span>تلاوة فورية عند لمس الآية</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.tapToPlay}
+                    onChange={(e) => onUpdateSettings({ tapToPlay: e.target.checked })}
+                    className="w-4 h-4 rounded"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer">
                   <span>إظهار علامات الأثمان والأرباع (۞)</span>
                   <input
                     type="checkbox"

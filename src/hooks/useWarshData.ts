@@ -55,6 +55,16 @@ export function useWarshData() {
     return map;
   }, [ayahs]);
 
+  const bySurah = useMemo(() => {
+    const map = new Map<number, WarshAyah[]>();
+    for (const a of ayahs) {
+      const arr = map.get(a.s);
+      if (arr) arr.push(a);
+      else map.set(a.s, [a]);
+    }
+    return map;
+  }, [ayahs]);
+
   const byId = useMemo(() => {
     const map = new Map<number, WarshAyah>();
     for (const a of ayahs) {
@@ -82,6 +92,7 @@ export function useWarshData() {
   return {
     ayahs,
     byHizb,
+    bySurah,
     byId,
     loading,
     error,

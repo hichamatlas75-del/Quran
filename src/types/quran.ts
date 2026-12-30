@@ -59,4 +59,5 @@ export interface ReaderSettings {
   readingMode: ReadingMode;
   showThumnMarkers: boolean;
   autoScrollAudio: boolean;
+  tapToPlay: boolean;
 }
