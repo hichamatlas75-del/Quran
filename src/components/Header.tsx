@@ -141,16 +141,16 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab('reader')}
-          className="flex items-center gap-2.5 text-start group rounded-xl py-1 px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer"
+          className="flex items-center gap-2 sm:gap-2.5 text-start group rounded-xl py-1 px-1 sm:px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer min-w-0"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0E4E3B] to-[#07291F] border border-[#D4A843]/70 flex items-center justify-center text-[#F0CC78] shadow-sm shrink-0 group-hover:scale-105 transition-transform">
-            <RubStarIcon className="w-6 h-6" />
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#0E4E3B] to-[#07291F] border border-[#D4A843]/70 flex items-center justify-center text-[#F0CC78] shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+            <RubStarIcon className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div className="leading-tight">
-            <span className="block font-amiri text-lg sm:text-xl font-bold text-[var(--emerald-deep)]">
+          <div className="leading-tight min-w-0">
+            <span className="block font-amiri text-base sm:text-xl font-bold text-[var(--emerald-deep)] truncate">
               المصحف المغربي
             </span>
-            <span className="block text-[0.72rem] font-semibold text-[var(--gold-primary)]">
+            <span className="block text-[0.65rem] sm:text-[0.72rem] font-semibold text-[var(--gold-primary)] truncate">
               رواية ورش عن نافع • 60 حزباً
             </span>
           </div>
@@ -193,7 +193,7 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Utility Controls */}
-        <div className="flex items-center gap-1.5 relative" ref={popoverRef}>
+        <div className="flex items-center gap-1 sm:gap-1.5 relative shrink-0" ref={popoverRef}>
           {/* Streak Quick Pill */}
           <button
             type="button"
@@ -217,7 +217,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            className="p-2 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
             aria-label="البحث في القرآن الكريم"
           >
             <Search className="w-4 h-4" />
@@ -232,7 +232,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             aria-expanded={showBookmarks}
             aria-label="العلامات المرجعية المحفوظة"
-            className={`relative p-2.5 rounded-xl border transition-colors cursor-pointer ${
+            className={`relative p-2 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
               showBookmarks
                 ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
@@ -255,7 +255,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             aria-expanded={showSettings}
             aria-label="إعدادات القراءة والخط"
-            className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
+            className={`p-2 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
               showSettings
                 ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
@@ -264,11 +264,37 @@ export const Header: React.FC<HeaderProps> = ({
             <SlidersHorizontal className="w-4 h-4" />
           </button>
 
+          {/* Discreet WhatsApp Share Button (same palette) */}
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(
+              'المصحف المغربي الكريم (60 حزباً برواية ورش عن نافع) — قراءة مريحة، تلاوة متزامنة، تحدي حزب كل يوم، مواقيت الصلاة والأذكار، ويعمل حتى بدون إنترنت:\nhttps://quran-60hizb.cloud.run'
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-2 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer inline-flex items-center justify-center"
+            aria-label="مشاركة التطبيق عبر واتساب"
+            title="مشاركة التطبيق عبر واتساب"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.85"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="w-4 h-4"
+              aria-hidden="true"
+            >
+              <path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9" />
+              <path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1" />
+            </svg>
+          </a>
+
           {/* Light/Dark Theme Toggle */}
           <button
             type="button"
             onClick={onToggleTheme}
-            className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--gold-primary)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            className="p-2 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--gold-primary)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
             aria-label={resolvedTheme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
           >
             {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
