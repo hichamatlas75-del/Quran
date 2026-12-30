@@ -136,10 +136,30 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   const [showCitySelector, setShowCitySelector] = useState(false);
 
   // Interactive real-time Qibla compass sensor state
-  const [compassActive, setCompassActive] = useState(false);
+  // Auto-enable immediately on Android/browsers that do not require an iOS permission gesture
+  const needsIosPermission = useMemo(() => {
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return false;
+    const DOE = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    return typeof DOE.requestPermission === 'function';
+  }, []);
+
+  const [compassActive, setCompassActive] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return false;
+    const DOE = DeviceOrientationEvent as unknown as { requestPermission?: unknown };
+    return typeof DOE.requestPermission !== 'function';
+  });
+  const [userInitiatedCompass, setUserInitiatedCompass] = useState(false);
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
+  const [smoothDialDeg, setSmoothDialDeg] = useState<number>(0);
+  const [smoothNeedleDeg, setSmoothNeedleDeg] = useState<number | null>(null);
+  const [compassIsAbsolute, setCompassIsAbsolute] = useState<boolean>(true);
   const [compassNotice, setCompassNotice] = useState<string | null>(null);
   const wasAlignedRef = useRef(false);
+  const smoothHeadingRef = useRef<number | null>(null);
+  const continuousDialRef = useRef<number>(0);
+  const continuousNeedleRef = useRef<number | null>(null);
 
   // Live 1-second timer for next-prayer countdown ONLY (lightweight!)
   useEffect(() => {
@@ -220,59 +240,129 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
     };
   const remainingMs = Math.max(0, nextEntry.time.getTime() - nowMs);
 
-  // Real-time compass listener when enabled by user
+  // Real-time magnetic compass listener (prioritizes true North absolute events, never overwritten by relative gyro!)
   useEffect(() => {
     if (!compassActive) {
       setDeviceHeading(null);
+      setSmoothNeedleDeg(null);
+      setSmoothDialDeg(0);
+      smoothHeadingRef.current = null;
+      continuousDialRef.current = 0;
+      continuousNeedleRef.current = null;
       wasAlignedRef.current = false;
       return;
     }
 
+    const startedAt = Date.now();
     let gotReading = false;
-    const onOrientation = (ev: DeviceOrientationEvent) => {
-      const webkitEv = ev as DeviceOrientationEventWithWebkit;
-      let heading: number | null = null;
-      if (typeof webkitEv.webkitCompassHeading === 'number' && Number.isFinite(webkitEv.webkitCompassHeading)) {
-        heading = webkitEv.webkitCompassHeading;
-      } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
-        heading = (360 - ev.alpha) % 360;
+    let hasAbsoluteSource = false;
+    let lastEmitTs = 0;
+
+    const getScreenAngle = () => {
+      const a =
+        window.screen?.orientation?.angle ??
+        (window as unknown as { orientation?: number }).orientation ??
+        0;
+      return Number.isFinite(a) ? a : 0;
+    };
+
+    const shortestDelta = (from: number, to: number) => {
+      let diff = ((to - from + 540) % 360) - 180;
+      if (diff < -180) diff += 360;
+      return diff;
+    };
+
+    const applyHeading = (rawHeading: number, isAbs: boolean) => {
+      const normalized = ((rawHeading % 360) + 360) % 360;
+      gotReading = true;
+      setCompassNotice(null);
+      setCompassIsAbsolute(isAbs);
+
+      // Exponential low-pass smoothing on circular heading for steady, jitter-free needle motion
+      if (smoothHeadingRef.current === null) {
+        smoothHeadingRef.current = normalized;
+      } else {
+        const delta = shortestDelta(smoothHeadingRef.current, normalized);
+        smoothHeadingRef.current = ((smoothHeadingRef.current + delta * 0.32) % 360 + 360) % 360;
       }
-      if (heading !== null) {
-        gotReading = true;
-        setCompassNotice(null);
-        setDeviceHeading(((heading % 360) + 360) % 360);
+
+      // Throttle React updates to ~30 FPS for silky smooth CSS transforms without wasted renders
+      const nowTs = performance.now();
+      if (nowTs - lastEmitTs < 32) return;
+      lastEmitTs = nowTs;
+
+      const h = smoothHeadingRef.current;
+      setDeviceHeading(Math.round(h));
+
+      // Continuous unwrapped angles so crossing 359° <-> 0° NEVER spins backwards!
+      const targetDial = ((-h) % 360 + 360) % 360;
+      continuousDialRef.current += shortestDelta(continuousDialRef.current, targetDial);
+      setSmoothDialDeg(continuousDialRef.current);
+
+      const targetNeedle = ((dailySchedule.qiblaBearing - h) % 360 + 360) % 360;
+      if (continuousNeedleRef.current === null) {
+        continuousNeedleRef.current = targetNeedle;
+      } else {
+        continuousNeedleRef.current += shortestDelta(continuousNeedleRef.current, targetNeedle);
+      }
+      setSmoothNeedleDeg(continuousNeedleRef.current);
+    };
+
+    // 1. Primary Android Magnetic North listener (deviceorientationabsolute)
+    const onAbsolute = (ev: DeviceOrientationEvent) => {
+      if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
+        hasAbsoluteSource = true;
+        const heading = (360 - ev.alpha + getScreenAngle()) % 360;
+        applyHeading(heading, true);
       }
     };
 
-    const win = window as Window & { ondeviceorientationabsolute?: unknown };
-    const eventName = 'ondeviceorientationabsolute' in win ? 'deviceorientationabsolute' : 'deviceorientation';
-    window.addEventListener(eventName, onOrientation as EventListener, true);
-    if (eventName === 'deviceorientationabsolute') {
-      window.addEventListener('deviceorientation', onOrientation as EventListener, true);
-    }
+    // 2. iOS Safari (webkitCompassHeading) + fallback if deviceorientationabsolute isn't emitted
+    const onStandard = (ev: DeviceOrientationEvent) => {
+      const webkitEv = ev as DeviceOrientationEventWithWebkit;
+      if (typeof webkitEv.webkitCompassHeading === 'number' && Number.isFinite(webkitEv.webkitCompassHeading)) {
+        hasAbsoluteSource = true;
+        applyHeading(webkitEv.webkitCompassHeading, true);
+        return;
+      }
+      if (hasAbsoluteSource) return; // CRITICAL: never let relative gyro overwrite true magnetic North!
+      if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
+        if (ev.absolute === true) {
+          hasAbsoluteSource = true;
+          applyHeading((360 - ev.alpha + getScreenAngle()) % 360, true);
+        } else if (Date.now() - startedAt > 900) {
+          applyHeading((360 - ev.alpha + getScreenAngle()) % 360, false);
+        }
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', onAbsolute as EventListener, true);
+    window.addEventListener('deviceorientation', onStandard as EventListener, true);
 
     const fallbackTimer = window.setTimeout(() => {
       if (!gotReading) {
-        setCompassNotice('هذا الجهاز لا يحتوي على مستشعر بوصلة حي — استعن بزاوية القبلة بالنسبة للشمال.');
+        if (userInitiatedCompass) {
+          setCompassNotice('هذا الجهاز لا يحتوي على مستشعر بوصلة حي — استعن بزاوية القبلة بالنسبة للشمال.');
+        }
         setCompassActive(false);
       }
     }, 2600);
 
     return () => {
       window.clearTimeout(fallbackTimer);
-      window.removeEventListener(eventName, onOrientation as EventListener, true);
-      window.removeEventListener('deviceorientation', onOrientation as EventListener, true);
+      window.removeEventListener('deviceorientationabsolute', onAbsolute as EventListener, true);
+      window.removeEventListener('deviceorientation', onStandard as EventListener, true);
     };
-  }, [compassActive]);
+  }, [compassActive, dailySchedule.qiblaBearing, userInitiatedCompass]);
 
-  // Compute live needle angle & alignment check (±6°)
-  const needleRotation =
+  // Alignment check (±6° from top of phone pointing directly at Kaaba)
+  const rawRelativeAngle =
     compassActive && deviceHeading !== null
       ? ((dailySchedule.qiblaBearing - deviceHeading) % 360 + 360) % 360
       : dailySchedule.qiblaBearing;
   const shortestAngleDiff =
     compassActive && deviceHeading !== null
-      ? Math.min(needleRotation, 360 - needleRotation)
+      ? Math.min(rawRelativeAngle, 360 - rawRelativeAngle)
       : 999;
   const isAlignedToQibla = shortestAngleDiff <= 6;
 
@@ -294,9 +384,11 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   const handleToggleCompass = useCallback(async () => {
     if (compassActive) {
       setCompassActive(false);
+      setUserInitiatedCompass(false);
       setCompassNotice(null);
       return;
     }
+    setUserInitiatedCompass(true);
     setCompassNotice(null);
     if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
       setCompassNotice('البوصلة الحية غير مدعومة في هذا المتصفح.');
@@ -357,6 +449,9 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
     );
   };
+
+  const liveActive = compassActive && deviceHeading !== null;
+  const displayedNeedleDeg = smoothNeedleDeg !== null ? smoothNeedleDeg : dailySchedule.qiblaBearing;
 
   return (
     <section className="space-y-5">
@@ -422,57 +517,91 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
 
           {/* Ornamental Live Interactive Qibla Compass Card */}
           <div
-            className={`flex flex-col items-center justify-center rounded-3xl p-4 sm:p-5 border transition-colors min-w-[12.5rem] ${
+            className={`flex flex-col items-center justify-center rounded-3xl p-4 sm:p-5 border transition-colors min-w-[13.5rem] ${
               isAlignedToQibla
-                ? 'bg-emerald-900/55 border-emerald-400 shadow-[0_0_25px_rgba(52,211,153,0.35)]'
+                ? 'bg-emerald-900/60 border-emerald-400 shadow-[0_0_28px_rgba(52,211,153,0.4)]'
                 : 'bg-black/22 border-[#E7C26B]/40'
             }`}
           >
-            <div className="relative w-28 h-28 flex items-center justify-center">
-              <svg viewBox="0 0 120 120" className="w-full h-full" aria-hidden="true">
+            {/* Fixed Top Phone-Direction Marker */}
+            <div className="relative w-32 h-32 flex items-center justify-center">
+              <div
+                aria-hidden="true"
+                className={`absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-x-[6px] border-x-transparent border-t-[8px] z-10 transition-colors ${
+                  isAlignedToQibla ? 'border-t-emerald-300' : 'border-t-[#F4D992]'
+                }`}
+              />
+
+              {/* Rotating Compass Dial (North/East/South/West turns smoothly as you rotate your phone!) */}
+              <svg
+                viewBox="0 0 120 120"
+                className="w-full h-full absolute inset-0"
+                style={{
+                  transform: `rotate(${liveActive ? smoothDialDeg : 0}deg)`,
+                  transition: liveActive ? 'transform 80ms linear' : 'transform 300ms ease'
+                }}
+                aria-hidden="true"
+              >
                 <circle
                   cx="60"
                   cy="60"
                   r="52"
                   fill="none"
-                  stroke={isAlignedToQibla ? '#34D399' : 'rgba(244,217,146,0.35)'}
+                  stroke={isAlignedToQibla ? '#34D399' : 'rgba(244,217,146,0.38)'}
                   strokeWidth={isAlignedToQibla ? '3' : '2'}
                 />
-                <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(244,217,146,0.18)" strokeWidth="1" strokeDasharray="3 4" />
-                <g
-                  transform={
-                    compassActive && deviceHeading !== null
-                      ? `rotate(${-deviceHeading} 60 60)`
-                      : undefined
-                  }
-                >
-                  <text x="60" y="18" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ش</text>
-                  <text x="104" y="63" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ق</text>
-                  <text x="60" y="109" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ج</text>
-                  <text x="16" y="63" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">غ</text>
-                </g>
-                <g
-                  transform={`rotate(${needleRotation} 60 60)`}
-                  style={{ transition: 'transform 120ms linear' }}
-                >
-                  <polygon
-                    points="60,18 66,60 60,54 54,60"
-                    fill={isAlignedToQibla ? '#34D399' : '#E5BC5B'}
-                  />
-                  <polygon points="60,96 65,60 60,65 55,60" fill="rgba(255,255,255,0.3)" />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="5"
-                    fill="#0B4232"
-                    stroke={isAlignedToQibla ? '#34D399' : '#E5BC5B'}
-                    strokeWidth="2"
-                  />
-                </g>
+                <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(244,217,146,0.2)" strokeWidth="1" strokeDasharray="3 4" />
+                {/* Cardinal ticks */}
+                <line x1="60" y1="7" x2="60" y2="12" stroke="#F87171" strokeWidth="2.2" />
+                <line x1="113" y1="60" x2="108" y2="60" stroke="#F4D992" strokeWidth="2" />
+                <line x1="60" y1="113" x2="60" y2="108" stroke="rgba(244,217,146,0.5)" strokeWidth="1.5" />
+                <line x1="7" y1="60" x2="12" y2="60" stroke="rgba(244,217,146,0.5)" strokeWidth="1.5" />
+                {/* Arabic cardinal labels (ش=North, ق=East, ج=South, غ=West) */}
+                <text x="60" y="22" textAnchor="middle" fill="#FCA5A5" fontSize="9.5" fontWeight="800">ش</text>
+                <text x="100" y="63.5" textAnchor="middle" fill="#F4D992" fontSize="9.5" fontWeight="800">ق</text>
+                <text x="60" y="104" textAnchor="middle" fill="#E6DFCE" fontSize="9" fontWeight="700">ج</text>
+                <text x="20" y="63.5" textAnchor="middle" fill="#E6DFCE" fontSize="9" fontWeight="700">غ</text>
+              </svg>
+
+              {/* Rotating Qibla Kaaba Needle (always points physically toward Makkah / East in Morocco!) */}
+              <svg
+                viewBox="0 0 120 120"
+                className="w-full h-full absolute inset-0 pointer-events-none"
+                style={{
+                  transform: `rotate(${displayedNeedleDeg}deg)`,
+                  transition: liveActive ? 'transform 80ms linear' : 'transform 300ms ease'
+                }}
+                aria-hidden="true"
+              >
+                {/* Miniature Kaaba square emblem at tip of Qibla needle */}
+                <rect
+                  x="55"
+                  y="14"
+                  width="10"
+                  height="10"
+                  rx="1.5"
+                  fill="#0A0A0A"
+                  stroke={isAlignedToQibla ? '#34D399' : '#F4D992'}
+                  strokeWidth="1.6"
+                />
+                <line x1="56" y1="17.5" x2="64" y2="17.5" stroke="#E5BC5B" strokeWidth="1.2" />
+                <polygon
+                  points="60,26 66,60 60,54 54,60"
+                  fill={isAlignedToQibla ? '#34D399' : '#E5BC5B'}
+                />
+                <polygon points="60,94 64.5,60 60,65 55.5,60" fill="rgba(255,255,255,0.28)" />
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="5"
+                  fill="#0B4232"
+                  stroke={isAlignedToQibla ? '#34D399' : '#E5BC5B'}
+                  strokeWidth="2"
+                />
               </svg>
             </div>
 
-            <div className="text-center mt-1 space-y-1.5">
+            <div className="text-center mt-1.5 space-y-1">
               <span
                 className={`inline-flex items-center gap-1 text-xs font-extrabold ${
                   isAlignedToQibla ? 'text-emerald-300' : 'text-[#F4D992]'
@@ -481,23 +610,29 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
                 <Compass className="w-3.5 h-3.5" />
                 {isAlignedToQibla
                   ? 'القبلة أمامك مباشرة ✓'
-                  : `اتجاه القبلة: ${dailySchedule.qiblaBearing}°`}
+                  : `اتجاه القبلة: ${dailySchedule.qiblaBearing}° (${bearingDirectionAr(dailySchedule.qiblaBearing)})`}
               </span>
-              <span className="block text-[0.7rem] text-[#E6DFCE]/85">
-                {bearingDirectionAr(dailySchedule.qiblaBearing)} نحو الكعبة
+
+              <span className="block text-[0.7rem] text-[#E6DFCE]/90 tabular-nums">
+                {liveActive
+                  ? `اتجاه الهاتف الآن: ${deviceHeading}° ${!compassIsAbsolute ? '• حرّك الهاتف بشكل 8 للمعايرة' : '• بوصلة حية'}`
+                  : needsIosPermission
+                    ? 'اضغط أدناه لتفعيل دوران البوصلة مع الهاتف'
+                    : 'أدر الهاتف أفقياً لتوجيه السهم نحو الكعبة'}
               </span>
+
               <button
                 type="button"
                 onClick={handleToggleCompass}
                 aria-pressed={compassActive}
                 className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[0.7rem] font-extrabold border transition-colors cursor-pointer ${
-                  compassActive
+                  liveActive
                     ? 'bg-emerald-400/20 border-emerald-300/60 text-emerald-100'
                     : 'bg-white/10 hover:bg-white/20 border-[#E7C26B]/45 text-[#F4D992]'
                 }`}
               >
                 <Compass className="w-3 h-3" />
-                <span>{compassActive ? 'البوصلة الحية مفعّلة' : 'تفعيل البوصلة الحية'}</span>
+                <span>{liveActive ? 'البوصلة الحية تعمل ✓' : 'تفعيل البوصلة الحية'}</span>
               </button>
             </div>
           </div>
