@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "ReadingState": {
+      "title": "ReadingState",
+      "description": "Per-user synchronized Quran reading progress, Daily 1-Hizb Challenge state, resume position, reader settings, and preferred reciter.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner (must match document ID)",
+          "maxLength": 128
+        },
+        "completedHizbs": {
+          "type": "object",
+          "description": "Map of Hizb number string (1..60) to completion log object { hizb, date, completedAt }"
+        },
+        "activeDays": {
+          "type": "array",
+          "description": "Sorted list of YYYY-MM-DD local dates when at least one Hizb was completed",
+          "maxItems": 3660
+        },
+        "khatmasCompleted": {
+          "type": "integer",
+          "description": "Total completed 60-Hizb Khatmas",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "Local date string (YYYY-MM-DD) when current Khatma started",
+          "maxLength": 16
+        },
+        "lastRead": {
+          "type": "object",
+          "description": "Saved resume-reading Hizb and optional exact ayah position"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Reader typography and display settings"
+        },
+        "reciterId": {
+          "type": "string",
+          "description": "Preferred reciter identifier",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 timestamp of the latest sync update",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "completedHizbs", "activeDays", "khatmasCompleted", "startedAt", "lastRead", "settings", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "A user-saved Quran ayah bookmark for quick navigation and resuming recitation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the bookmark owner",
+          "maxLength": 128
+        },
+        "ayahId": {
+          "type": "integer",
+          "description": "Warsh global ayah ID (1..6214)",
+          "minimum": 1,
+          "maximum": 6214
+        },
+        "hizb": {
+          "type": "integer",
+          "description": "Hizb number (1..60)",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "surah": {
+          "type": "integer",
+          "description": "Surah number (1..114)",
+          "minimum": 1,
+          "maximum": 114
+        },
+        "ayahNo": {
+          "type": "integer",
+          "description": "Warsh ayah number within the Surah (1..285)",
+          "minimum": 1,
+          "maximum": 285
+        },
+        "preview": {
+          "type": "string",
+          "description": "Short Warsh Arabic excerpt of the bookmarked ayah",
+          "maxLength": 200
+        },
+        "savedAt": {
+          "type": "string",
+          "description": "ISO-8601 timestamp when the bookmark was saved",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "ayahId", "hizb", "surah", "ayahNo", "preview", "savedAt"]
+    }
+  },
+  "firestore": {
+    "/readingState/{userId}": {
+      "schema": "ReadingState",
+      "description": "Stores each authenticated user's synchronized 60-Hizb challenge progress, saved resume ayah, reader preferences, and preferred reciter."
+    },
+    "/bookmarks/{bookmarkId}": {
+      "schema": "Bookmark",
+      "description": "Stores each authenticated user's saved Quran bookmarks, keyed by {uid}_{ayahId} and queried with where('ownerId', '==', uid)."
+    }
+  }
+}

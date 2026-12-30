@@ -189,7 +189,9 @@ function findEntryAtMs(entries: AyahTimingEntry[], currentMs: number): AyahTimin
 export function useAudioPlayer(
   hizbAyahs: WarshAyah[],
   bySurah: Map<number, WarshAyah[]>,
-  currentHizb: number
+  currentHizb: number,
+  syncedReciterId?: string,
+  onReciterChange?: (reciterId: string) => void
 ) {
   // Single user-gesture-unlocked HTMLAudioElement (100% iOS Safari & Android Chrome reliable!)
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -207,6 +209,15 @@ export function useAudioPlayer(
   const [audioError, setAudioError] = useState<string | null>(null);
   const [timingReady, setTimingReady] = useState(false);
   const [ayahProgress, setAyahProgress] = useState(0); // 0..1 within currently recited ayah
+
+  // Sync preferred reciter when updated from another device
+  useEffect(() => {
+    if (!syncedReciterId) return;
+    const found = WARSH_RECITERS.find((r) => r.id === syncedReciterId);
+    if (found && found.id !== reciter.id && !isPlaying) {
+      setReciterState(found);
+    }
+  }, [syncedReciterId, reciter.id, isPlaying]);
 
   // Mutable refs for 60fps requestAnimationFrame loop without React re-render stalls
   const hizbAyahsRef = useRef(hizbAyahs);
@@ -508,6 +519,7 @@ export function useAudioPlayer(
         // Ignore
       }
       setReciterState(nextReciter);
+      onReciterChange?.(nextReciter.id);
       setAudioError(null);
       if (isPlaying) {
         const currentAyah = hizbAyahs.find((a) => a.id === activeAyahId) ?? hizbAyahs[0];
@@ -515,7 +527,7 @@ export function useAudioPlayer(
         loadSurahAndPlay(targetSurah, nextReciter, currentAyah);
       }
     },
-    [isPlaying, hizbAyahs, activeAyahId, activeSurahNumber, loadSurahAndPlay]
+    [isPlaying, hizbAyahs, activeAyahId, activeSurahNumber, loadSurahAndPlay, onReciterChange]
   );
 
   const togglePlay = useCallback(() => {

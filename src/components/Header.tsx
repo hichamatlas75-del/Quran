@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import type { User } from 'firebase/auth';
 import {
   BookOpen,
   LayoutGrid,
@@ -11,7 +12,10 @@ import {
   Bookmark,
   CheckCircle2,
   Minus,
-  Plus
+  Plus,
+  LogIn,
+  LogOut,
+  Cloud
 } from 'lucide-react';
 import type { AppTab, BookmarkItem, ReaderSettings } from '../types/quran';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
@@ -31,6 +35,10 @@ interface HeaderProps {
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
   bookmarks: BookmarkItem[];
   onJumpToAyah: (hizb: number, ayahId: number) => void;
+  user: User | null;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  onSignIn: () => void;
+  onSignOut: () => void;
   immersiveMode?: boolean;
   visible?: boolean;
 }
@@ -48,17 +56,23 @@ export const Header: React.FC<HeaderProps> = ({
   onUpdateSettings,
   bookmarks,
   onJumpToAyah,
+  user,
+  syncStatus,
+  onSignIn,
+  onSignOut,
   immersiveMode = false,
   visible = true
 }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showBookmarks, setShowBookmarks] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!visible) {
       setShowSettings(false);
       setShowBookmarks(false);
+      setShowAccount(false);
     }
   }, [visible]);
 
@@ -67,12 +81,14 @@ export const Header: React.FC<HeaderProps> = ({
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setShowSettings(false);
         setShowBookmarks(false);
+        setShowAccount(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowSettings(false);
         setShowBookmarks(false);
+        setShowAccount(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -250,6 +266,103 @@ export const Header: React.FC<HeaderProps> = ({
           >
             {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+
+          {/* Google Account Sync Button / Avatar */}
+          {user ? (
+            <button
+              type="button"
+              onClick={() => {
+                setShowAccount((v) => !v);
+                setShowSettings(false);
+                setShowBookmarks(false);
+              }}
+              aria-expanded={showAccount}
+              aria-label="حسابك والمزامنة بين الأجهزة"
+              className="relative flex items-center gap-1.5 ps-1.5 pe-2 py-1 rounded-xl border border-[var(--emerald-rich)]/50 bg-[var(--emerald-soft)] text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            >
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded-lg object-cover border border-[var(--gold-primary)]/50"
+                />
+              ) : (
+                <span className="w-7 h-7 rounded-lg bg-[var(--emerald-deep)] text-[#F4D992] text-xs font-extrabold flex items-center justify-center">
+                  {(user.displayName || user.email || 'م')[0].toUpperCase()}
+                </span>
+              )}
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  syncStatus === 'syncing'
+                    ? 'bg-amber-400 animate-pulse'
+                    : syncStatus === 'error'
+                      ? 'bg-red-500'
+                      : 'bg-emerald-500'
+                }`}
+                title={syncStatus === 'synced' ? 'متزامن' : 'جارٍ المزامنة'}
+              />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              aria-label="تسجيل الدخول بحساب Google للمزامنة"
+            >
+              <LogIn className="w-3.5 h-3.5 text-[#F4D992]" />
+              <span className="hidden sm:inline">دخول Google</span>
+            </button>
+          )}
+
+          {/* Account Sync Popover */}
+          {showAccount && user && (
+            <div className="absolute top-full end-0 mt-2 w-72 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-ornate)] shadow-2xl p-4 z-50 space-y-3">
+              <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] pb-3">
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-xl object-cover border border-[var(--gold-primary)]/50"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-[var(--emerald-deep)] text-[#F4D992] font-bold flex items-center justify-center">
+                    {(user.displayName || user.email || 'م')[0].toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[var(--ink-primary)] truncate">
+                    {user.displayName || 'مستخدم'}
+                  </p>
+                  <p className="text-xs text-[var(--ink-muted)] truncate" dir="ltr">
+                    {user.email}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--emerald-deep)] bg-[var(--emerald-soft)]/70 rounded-xl px-3 py-2">
+                <Cloud className="w-4 h-4 shrink-0" />
+                <span>
+                  {syncStatus === 'syncing'
+                    ? 'جارٍ مزامنة بياناتك...'
+                    : 'المزامنة مفعّلة بين الهاتف والحاسوب ✓'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAccount(false);
+                  onSignOut();
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-red-500/15 hover:text-red-700 dark:hover:text-red-300 text-xs font-bold text-[var(--ink-secondary)] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>تسجيل الخروج</span>
+              </button>
+            </div>
+          )}
 
           {/* Settings Popover Panel */}
           {showSettings && (

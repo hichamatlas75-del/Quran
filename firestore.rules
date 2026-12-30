@@ -1,0 +1,253 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following Firestore collections
+// and schemas (aligned with firebase-blueprint.json and
+// src/hooks/useDailyChallenge.ts):
+//
+// 1. Collection: readingState
+//    Document ID: {userId} (Firebase Auth UID of the owner)
+//    Fields (all 9 required, strict schema via hasAll + hasOnly):
+//      - ownerId: string (1..128 chars, required, immutable, must equal {userId})
+//      - completedHizbs: map (0..60 entries, keys limited to '1'..'60')
+//      - activeDays: list of YYYY-MM-DD strings (0..3660 items, each 1..16 chars)
+//      - khatmasCompleted: int (0..1000, required)
+//      - startedAt: string (1..16 chars, local YYYY-MM-DD date, required)
+//      - lastRead: map (required)
+//          - hizb: int (1..60, required)
+//          - ayahId: int (1..6214, optional)
+//          - surah: int (1..114, optional)
+//          - ayahNo: int (1..285, optional)
+//          - preview: string (0..200 chars, optional)
+//          - savedAt: string (0..40 chars, optional)
+//      - settings: map (required, all 4 fields required)
+//          - fontSizeRem: number (1.2..3.0, required)
+//          - readingMode: string ('mushaf' | 'verses', required)
+//          - showThumnMarkers: bool (required)
+//          - autoScrollAudio: bool (required)
+//      - reciterId: string (1..64 chars, required)
+//      - updatedAt: string (1..40 chars, ISO-8601 timestamp, required)
+//
+// 2. Collection: bookmarks
+//    Document ID: {bookmarkId} (format: {uid}_{ayahId})
+//    Fields (all 7 required, strict schema via hasAll + hasOnly):
+//      - ownerId: string (1..128 chars, required, immutable, must equal request.auth.uid)
+//      - ayahId: int (1..6214, required, immutable)
+//      - hizb: int (1..60, required)
+//      - surah: int (1..114, required)
+//      - ayahNo: int (1..285, required)
+//      - preview: string (0..200 chars, required)
+//      - savedAt: string (1..40 chars, ISO-8601 timestamp, required)
+//
+// ===============================================================
+// Principal Access Matrix
+// ===============================================================
+//
+// | Collection                 | Principal       | get | list | create | update | delete |
+// |----------------------------|-----------------|-----|------|--------|--------|--------|
+// | /readingState/{userId}     | Unauthenticated | No  | No   | No     | No     | No     |
+// | /readingState/{userId}     | Other Auth User | No  | No   | No     | No     | No     |
+// | /readingState/{userId}     | Owner (userId)  | Yes | No   | Valid* | Valid* | Yes    |
+// | /bookmarks/{bookmarkId}    | Unauthenticated | No  | No   | No     | No     | No     |
+// | /bookmarks/{bookmarkId}    | Other Auth User | No  | No   | No     | No     | No     |
+// | /bookmarks/{bookmarkId}    | Owner (ownerId) | Yes | Own* | Valid* | Valid* | Yes    |
+// | /{document=**} (all other) | Any             | No  | No   | No     | No     | No     |
+//
+// * Valid = passes full schema, type, range, size, and immutability validators.
+// * Own   = list query must filter by where('ownerId', '==', request.auth.uid).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidIntRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidCompletedHizbs(hizbs) {
+      return hizbs is map
+        && hizbs.size() <= 60
+        && hizbs.keys().hasOnly([
+          '1', '2', '3', '4', '5', '6', '7', '8', '9', '10',
+          '11', '12', '13', '14', '15', '16', '17', '18', '19', '20',
+          '21', '22', '23', '24', '25', '26', '27', '28', '29', '30',
+          '31', '32', '33', '34', '35', '36', '37', '38', '39', '40',
+          '41', '42', '43', '44', '45', '46', '47', '48', '49', '50',
+          '51', '52', '53', '54', '55', '56', '57', '58', '59', '60'
+        ]);
+    }
+
+    function isValidActiveDays(days) {
+      return days is list
+        && days.size() <= 3660
+        && (
+          days.size() == 0
+          || (
+            isValidString(days[0], 1, 16)
+            && isValidString(days[days.size() - 1], 1, 16)
+          )
+        );
+    }
+
+    function isValidLastRead(lr) {
+      return lr is map
+        && lr.keys().hasAll(['hizb'])
+        && lr.keys().hasOnly(['hizb', 'ayahId', 'surah', 'ayahNo', 'preview', 'savedAt'])
+        && isValidIntRange(lr.hizb, 1, 60)
+        && (!('ayahId' in lr) || isValidIntRange(lr.ayahId, 1, 6214))
+        && (!('surah' in lr) || isValidIntRange(lr.surah, 1, 114))
+        && (!('ayahNo' in lr) || isValidIntRange(lr.ayahNo, 1, 285))
+        && (!('preview' in lr) || isValidString(lr.preview, 0, 200))
+        && (!('savedAt' in lr) || isValidString(lr.savedAt, 0, 40));
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll(['fontSizeRem', 'readingMode', 'showThumnMarkers', 'autoScrollAudio'])
+        && s.keys().hasOnly(['fontSizeRem', 'readingMode', 'showThumnMarkers', 'autoScrollAudio'])
+        && s.fontSizeRem is number
+        && s.fontSizeRem >= 1.2
+        && s.fontSizeRem <= 3.0
+        && s.readingMode is string
+        && s.readingMode in ['mushaf', 'verses']
+        && s.showThumnMarkers is bool
+        && s.autoScrollAudio is bool;
+    }
+
+    function isValidReadingState(data) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'completedHizbs',
+          'activeDays',
+          'khatmasCompleted',
+          'startedAt',
+          'lastRead',
+          'settings',
+          'reciterId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'completedHizbs',
+          'activeDays',
+          'khatmasCompleted',
+          'startedAt',
+          'lastRead',
+          'settings',
+          'reciterId',
+          'updatedAt'
+        ])
+        && isValidString(data.ownerId, 1, 128)
+        && isValidCompletedHizbs(data.completedHizbs)
+        && isValidActiveDays(data.activeDays)
+        && isValidIntRange(data.khatmasCompleted, 0, 1000)
+        && isValidString(data.startedAt, 1, 16)
+        && isValidLastRead(data.lastRead)
+        && isValidSettings(data.settings)
+        && isValidString(data.reciterId, 1, 64)
+        && isValidString(data.updatedAt, 1, 40);
+    }
+
+    function isValidBookmark(data) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'ayahId',
+          'hizb',
+          'surah',
+          'ayahNo',
+          'preview',
+          'savedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ayahId',
+          'hizb',
+          'surah',
+          'ayahNo',
+          'preview',
+          'savedAt'
+        ])
+        && isValidString(data.ownerId, 1, 128)
+        && isValidIntRange(data.ayahId, 1, 6214)
+        && isValidIntRange(data.hizb, 1, 60)
+        && isValidIntRange(data.surah, 1, 114)
+        && isValidIntRange(data.ayahNo, 1, 285)
+        && isValidString(data.preview, 0, 200)
+        && isValidString(data.savedAt, 1, 40);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Per-user synchronized reading state, progress, and preferences
+    match /readingState/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidReadingState(request.resource.data);
+      allow update: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidReadingState(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Per-user Quran ayah bookmarks keyed by {uid}_{ayahId}
+    match /bookmarks/{bookmarkId} {
+      allow get: if isDocOwner();
+      allow list: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidBookmark(request.resource.data)
+        && bookmarkId == request.auth.uid + '_' + string(request.resource.data.ayahId);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'ayahId'])
+        && isValidBookmark(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

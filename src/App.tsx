@@ -17,39 +17,49 @@ export function App() {
   const { resolvedTheme, toggleTheme } = useTheme();
   const { byHizb, bySurah, byId, loading, error, searchAyahs } = useWarshData();
   const {
+    user,
+    authNotice,
+    dismissAuthNotice,
+    syncStatus,
+    handleSignIn,
+    handleSignOut,
     challenge,
     stats,
     bookmarks,
     bookmarkSet,
     lastRead,
     settings,
+    syncedReciterId,
     toggleHizbComplete,
     startNewKhatma,
     toggleBookmark,
     saveResumeAyah,
     saveLastRead,
-    updateSettings
+    updateSettings,
+    saveSyncedReciterId
   } = useDailyChallenge();
 
   const [activeTab, setActiveTab] = useState<AppTab>('reader');
-  // In Reader mode, chrome (Header + Hizb bar + bottom audio button) starts HIDDEN for pure unobstructed reading!
   const [chromeVisible, setChromeVisible] = useState(false);
-  const [currentHizb, setCurrentHizb] = useState<number>(() =>
-    lastRead.hizb >= 1 && lastRead.hizb <= 60 ? lastRead.hizb : 1
-  );
+  const [currentHizb, setCurrentHizb] = useState<number>(1);
   const [targetAyahId, setTargetAyahId] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const didAutoResumeRef = useRef(false);
+  const lastAppliedCloudResumeRef = useRef<string>('');
 
   const currentHizbAyahs = useMemo(() => byHizb.get(currentHizb) ?? [], [byHizb, currentHizb]);
 
-  // Automatically jump straight to the user's saved resume verse when opening the app
+  // Automatically sync current Hizb & jump straight to saved resume verse when cloud state loads or updates from another device
   useEffect(() => {
-    if (!loading && !didAutoResumeRef.current && lastRead.ayahId && currentHizbAyahs.length > 0) {
-      didAutoResumeRef.current = true;
+    if (loading || !user || !lastRead.savedAt) return;
+    if (lastAppliedCloudResumeRef.current === lastRead.savedAt) return;
+    lastAppliedCloudResumeRef.current = lastRead.savedAt;
+    if (lastRead.hizb >= 1 && lastRead.hizb <= 60) {
+      setCurrentHizb(lastRead.hizb);
+    }
+    if (lastRead.ayahId) {
       setTargetAyahId(lastRead.ayahId);
     }
-  }, [loading, lastRead.ayahId, currentHizbAyahs.length]);
+  }, [loading, user, lastRead.hizb, lastRead.ayahId, lastRead.savedAt]);
 
   const handleChangeHizb = useCallback(
     (hizb: number) => {
@@ -60,9 +70,14 @@ export function App() {
     [saveLastRead]
   );
 
-  const audio = useAudioPlayer(currentHizbAyahs, bySurah, currentHizb);
+  const audio = useAudioPlayer(
+    currentHizbAyahs,
+    bySurah,
+    currentHizb,
+    syncedReciterId,
+    saveSyncedReciterId
+  );
 
-  // Update browser document title dynamically for accessibility
   useEffect(() => {
     const titles: Record<AppTab, string> = {
       reader: `الحزب ${toArabicDigits(currentHizb)} | المصحف المغربي برواية ورش`,
@@ -73,7 +88,6 @@ export function App() {
     document.title = titles[activeTab];
   }, [activeTab, currentHizb]);
 
-  // Keyboard shortcut Ctrl/Cmd + K for instant search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -87,7 +101,6 @@ export function App() {
 
   const handleSelectTab = useCallback((tab: AppTab) => {
     setActiveTab(tab);
-    // Keep navigation visible on non-reader pages; auto-hide on entering Mushaf reader for clean reading
     setChromeVisible(tab !== 'reader');
   }, []);
 
@@ -140,9 +153,44 @@ export function App() {
         onUpdateSettings={updateSettings}
         bookmarks={bookmarks}
         onJumpToAyah={handleJumpToHizbOrAyah}
+        user={user}
+        syncStatus={syncStatus}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
         immersiveMode={isReaderTab}
         visible={showFloatingChrome}
       />
+
+      {/* Auth Notice / Embedded Webview Fallback Banner */}
+      {authNotice && (
+        <div
+          role="alert"
+          className="fixed top-4 inset-x-3 sm:inset-x-auto sm:start-1/2 sm:-translate-x-1/2 z-50 sm:max-w-md w-auto rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--gold-primary)] shadow-2xl p-4 space-y-2.5"
+        >
+          <p className="text-xs sm:text-sm font-bold text-[var(--ink-primary)]">
+            {authNotice.message}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            {authNotice.standaloneUrl && (
+              <a
+                href={authNotice.standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--emerald-deep)] text-white text-xs font-extrabold"
+              >
+                فتح في المتصفح لتسجيل الدخول
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={dismissAuthNotice}
+              className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-bold text-[var(--ink-secondary)] cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        </div>
+      )}
 
       <main
         id="main-content"
@@ -202,6 +250,9 @@ export function App() {
           <DailyChallengeView
             completedHizbs={challenge.completedHizbs}
             stats={stats}
+            user={user}
+            syncStatus={syncStatus}
+            onSignIn={handleSignIn}
             onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
             onToggleHizbComplete={toggleHizbComplete}
             onStartNewKhatma={startNewKhatma}

@@ -1,10 +1,24 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+  type Unsubscribe
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutGoogle
+} from '../firebase';
 import type { BookmarkItem, DailyChallengeState, ReaderSettings, WarshAyah } from '../types/quran';
-
-const CHALLENGE_KEY = 'mushaf_warsh_challenge_v1';
-const BOOKMARKS_KEY = 'mushaf_warsh_bookmarks_v1';
-const LAST_READ_KEY = 'mushaf_warsh_last_read_v1';
-const SETTINGS_KEY = 'mushaf_warsh_settings_v1';
 
 export function getLocalDateKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -33,24 +47,6 @@ function computeStreak(activeDays: string[], todayKey: string): number {
   return streak;
 }
 
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore quota/privacy storage errors gracefully
-  }
-}
-
 const DEFAULT_CHALLENGE: DailyChallengeState = {
   completedHizbs: {},
   activeDays: [],
@@ -74,132 +70,460 @@ export interface LastReadPosition {
   savedAt?: string;
 }
 
+interface ReadingStateDoc {
+  ownerId: string;
+  completedHizbs: Record<string, { hizb: number; date: string; completedAt: string }>;
+  activeDays: string[];
+  khatmasCompleted: number;
+  startedAt: string;
+  lastRead: LastReadPosition;
+  settings: ReaderSettings;
+  reciterId: string;
+  updatedAt: string;
+}
+
+function sanitizeCompletedHizbsForWrite(
+  map: Record<number, { hizb: number; date: string; completedAt: string }>
+): Record<string, { hizb: number; date: string; completedAt: string }> {
+  const out: Record<string, { hizb: number; date: string; completedAt: string }> = {};
+  for (const [k, v] of Object.entries(map)) {
+    const num = Number(k);
+    if (Number.isInteger(num) && num >= 1 && num <= 60 && v) {
+      out[String(num)] = {
+        hizb: num,
+        date: String(v.date).slice(0, 16),
+        completedAt: String(v.completedAt).slice(0, 40)
+      };
+    }
+  }
+  return out;
+}
+
+function sanitizeLastRead(lr: LastReadPosition): LastReadPosition {
+  const hizb = Math.max(1, Math.min(60, Math.round(lr.hizb || 1)));
+  const clean: LastReadPosition = { hizb };
+  if (lr.ayahId && Number.isInteger(lr.ayahId) && lr.ayahId >= 1 && lr.ayahId <= 6214) {
+    clean.ayahId = lr.ayahId;
+  }
+  if (lr.surah && Number.isInteger(lr.surah) && lr.surah >= 1 && lr.surah <= 114) {
+    clean.surah = lr.surah;
+  }
+  if (lr.ayahNo && Number.isInteger(lr.ayahNo) && lr.ayahNo >= 1 && lr.ayahNo <= 285) {
+    clean.ayahNo = lr.ayahNo;
+  }
+  if (typeof lr.preview === 'string' && lr.preview.length > 0) {
+    clean.preview = lr.preview.slice(0, 190);
+  }
+  if (typeof lr.savedAt === 'string' && lr.savedAt.length > 0) {
+    clean.savedAt = lr.savedAt.slice(0, 40);
+  }
+  return clean;
+}
+
 export function useDailyChallenge() {
-  const [challenge, setChallenge] = useState<DailyChallengeState>(() =>
-    readJson(CHALLENGE_KEY, DEFAULT_CHALLENGE)
-  );
-  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => readJson(BOOKMARKS_KEY, []));
-  const [lastRead, setLastRead] = useState<LastReadPosition>(() =>
-    readJson(LAST_READ_KEY, { hizb: 1 })
-  );
-  const [settings, setSettings] = useState<ReaderSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...readJson<Partial<ReaderSettings>>(SETTINGS_KEY, DEFAULT_SETTINGS)
-  }));
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authNotice, setAuthNotice] = useState<{
+    message: string;
+    standaloneUrl?: string;
+  } | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
-  useEffect(() => {
-    writeJson(CHALLENGE_KEY, challenge);
-  }, [challenge]);
+  const [challenge, setChallenge] = useState<DailyChallengeState>(DEFAULT_CHALLENGE);
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
+  const [lastRead, setLastRead] = useState<LastReadPosition>({ hizb: 1 });
+  const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
+  const [syncedReciterId, setSyncedReciterId] = useState<string>('omar-qazabri');
 
-  useEffect(() => {
-    writeJson(BOOKMARKS_KEY, bookmarks);
-  }, [bookmarks]);
+  // Keep latest values in refs for atomic cloud writes
+  const challengeRef = useRef(challenge);
+  const lastReadRef = useRef(lastRead);
+  const settingsRef = useRef(settings);
+  const reciterIdRef = useRef(syncedReciterId);
+  const bookmarksRef = useRef(bookmarks);
 
-  useEffect(() => {
-    writeJson(LAST_READ_KEY, lastRead);
-  }, [lastRead]);
+  challengeRef.current = challenge;
+  lastReadRef.current = lastRead;
+  settingsRef.current = settings;
+  reciterIdRef.current = syncedReciterId;
+  bookmarksRef.current = bookmarks;
 
-  useEffect(() => {
-    writeJson(SETTINGS_KEY, settings);
-  }, [settings]);
+  const persistReadingState = useCallback(
+    async (
+      uid: string,
+      nextChallenge: DailyChallengeState,
+      nextLastRead: LastReadPosition,
+      nextSettings: ReaderSettings,
+      nextReciterId: string
+    ) => {
+      const path = `readingState/${uid}`;
+      setSyncStatus('syncing');
+      const payload: ReadingStateDoc = {
+        ownerId: uid,
+        completedHizbs: sanitizeCompletedHizbsForWrite(nextChallenge.completedHizbs),
+        activeDays: nextChallenge.activeDays.slice(-3660),
+        khatmasCompleted: Math.max(0, Math.min(1000, Math.round(nextChallenge.khatmasCompleted))),
+        startedAt: (nextChallenge.startedAt || getLocalDateKey()).slice(0, 16),
+        lastRead: sanitizeLastRead(nextLastRead),
+        settings: {
+          fontSizeRem: Math.max(1.2, Math.min(3.0, Number(nextSettings.fontSizeRem) || 1.85)),
+          readingMode: nextSettings.readingMode === 'verses' ? 'verses' : 'mushaf',
+          showThumnMarkers: Boolean(nextSettings.showThumnMarkers),
+          autoScrollAudio: Boolean(nextSettings.autoScrollAudio)
+        },
+        reciterId: String(nextReciterId || 'omar-qazabri').slice(0, 64),
+        updatedAt: new Date().toISOString()
+      };
 
-  const todayKey = getLocalDateKey();
-
-  const toggleHizbComplete = useCallback(
-    (hizbNumber: number) => {
-      const today = getLocalDateKey();
-      setChallenge((prev) => {
-        const nextMap = { ...prev.completedHizbs };
-        if (nextMap[hizbNumber]) {
-          delete nextMap[hizbNumber];
-        } else {
-          nextMap[hizbNumber] = {
-            hizb: hizbNumber,
-            date: today,
-            completedAt: new Date().toISOString()
-          };
-        }
-        // Rebuild activeDays from completed logs + preserve prior streak history
-        const logDates = new Set<string>(prev.activeDays);
-        if (nextMap[hizbNumber]) {
-          logDates.add(today);
-        } else {
-          const anyToday = Object.values(nextMap).some((l) => l.date === today);
-          if (!anyToday) logDates.delete(today);
-        }
-        return {
-          ...prev,
-          completedHizbs: nextMap,
-          activeDays: Array.from(logDates).sort()
-        };
-      });
+      try {
+        await setDoc(doc(db, 'readingState', uid), payload);
+        setSyncStatus('synced');
+      } catch (err) {
+        setSyncStatus('error');
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
     },
     []
   );
 
-  const startNewKhatma = useCallback(() => {
-    setChallenge((prev) => {
-      const isComplete = Object.keys(prev.completedHizbs).length === 60;
-      return {
-        completedHizbs: {},
-        activeDays: prev.activeDays,
-        khatmasCompleted: prev.khatmasCompleted + (isComplete ? 1 : 0),
-        startedAt: getLocalDateKey()
-      };
-    });
-  }, []);
+  // Subscribe to Auth & scoped real-time Firestore listeners
+  useEffect(() => {
+    let unsubState: Unsubscribe | null = null;
+    let unsubBookmarks: Unsubscribe | null = null;
 
-  const toggleBookmark = useCallback((ayah: WarshAyah) => {
-    setBookmarks((prev) => {
-      const exists = prev.some((b) => b.ayahId === ayah.id);
-      if (exists) {
-        return prev.filter((b) => b.ayahId !== ayah.id);
+    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+      unsubState?.();
+      unsubBookmarks?.();
+      unsubState = null;
+      unsubBookmarks = null;
+
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setSyncStatus('idle');
+        setChallenge(DEFAULT_CHALLENGE);
+        setBookmarks([]);
+        setLastRead({ hizb: 1 });
+        setSettings(DEFAULT_SETTINGS);
+        return;
       }
-      const next: BookmarkItem = {
-        ayahId: ayah.id,
-        hizb: ayah.h,
-        surah: ayah.s,
-        ayahNo: ayah.a,
-        preview: ayah.txt.split(' ').slice(0, 7).join(' '),
-        savedAt: new Date().toISOString()
-      };
-      return [next, ...prev].slice(0, 30);
+
+      setAuthNotice(null);
+      setSyncStatus('syncing');
+
+      // 1. Real-time listener on readingState/{uid}
+      const stateRef = doc(db, 'readingState', nextUser.uid);
+      unsubState = onSnapshot(
+        stateRef,
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data() as Partial<ReadingStateDoc>;
+            const rawCompleted = data.completedHizbs ?? {};
+            const numericCompleted: Record<number, { hizb: number; date: string; completedAt: string }> = {};
+            for (const [k, v] of Object.entries(rawCompleted)) {
+              const num = Number(k);
+              if (Number.isInteger(num) && num >= 1 && num <= 60 && v) {
+                numericCompleted[num] = {
+                  hizb: num,
+                  date: v.date,
+                  completedAt: v.completedAt
+                };
+              }
+            }
+            setChallenge({
+              completedHizbs: numericCompleted,
+              activeDays: Array.isArray(data.activeDays) ? data.activeDays : [],
+              khatmasCompleted: typeof data.khatmasCompleted === 'number' ? data.khatmasCompleted : 0,
+              startedAt: typeof data.startedAt === 'string' ? data.startedAt : getLocalDateKey()
+            });
+            if (data.lastRead && typeof data.lastRead.hizb === 'number') {
+              setLastRead(data.lastRead);
+            }
+            if (data.settings) {
+              setSettings({
+                ...DEFAULT_SETTINGS,
+                ...data.settings
+              });
+            }
+            if (typeof data.reciterId === 'string' && data.reciterId.length > 0) {
+              setSyncedReciterId(data.reciterId);
+            }
+            setSyncStatus('synced');
+          } else {
+            // Initialize cloud document on first sign-in for this user
+            persistReadingState(
+              nextUser.uid,
+              challengeRef.current,
+              lastReadRef.current,
+              settingsRef.current,
+              reciterIdRef.current
+            ).catch(() => {});
+          }
+        },
+        (err) => {
+          setSyncStatus('error');
+          handleFirestoreError(err, OperationType.GET, `readingState/${nextUser.uid}`);
+        }
+      );
+
+      // 2. Real-time listener on bookmarks filtered by ownerId == uid
+      const bmQuery = query(
+        collection(db, 'bookmarks'),
+        where('ownerId', '==', nextUser.uid)
+      );
+      unsubBookmarks = onSnapshot(
+        bmQuery,
+        (snap) => {
+          const items: BookmarkItem[] = snap.docs
+            .map((d) => {
+              const data = d.data();
+              return {
+                ayahId: Number(data.ayahId),
+                hizb: Number(data.hizb),
+                surah: Number(data.surah),
+                ayahNo: Number(data.ayahNo),
+                preview: String(data.preview ?? ''),
+                savedAt: String(data.savedAt ?? '')
+              };
+            })
+            .sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
+          setBookmarks(items);
+        },
+        (err) => {
+          setSyncStatus('error');
+          handleFirestoreError(err, OperationType.LIST, 'bookmarks');
+        }
+      );
     });
+
+    return () => {
+      unsubAuth();
+      unsubState?.();
+      unsubBookmarks?.();
+    };
+  }, [persistReadingState]);
+
+  // Helper: ensure authenticated via Google Sign-In before writing persistent cloud data
+  const ensureSignedIn = useCallback(async (): Promise<User | null> => {
+    if (auth.currentUser) return auth.currentUser;
+    const result = await signInWithGoogle();
+    if (result.user) {
+      setAuthNotice(null);
+      return result.user;
+    }
+    if (result.errorMessage) {
+      setAuthNotice({
+        message: result.errorMessage,
+        standaloneUrl: result.needsExternalBrowser ? result.standaloneUrl : undefined
+      });
+    }
+    return null;
   }, []);
 
-  const saveResumeAyah = useCallback((ayah: WarshAyah) => {
-    const preview = ayah.txt.split(' ').slice(0, 7).join(' ');
-    const nowIso = new Date().toISOString();
-    setLastRead({
-      hizb: ayah.h,
-      ayahId: ayah.id,
-      surah: ayah.s,
-      ayahNo: ayah.a,
-      preview,
-      savedAt: nowIso
-    });
-    // Also ensure it appears at the top of bookmarks for easy lookup
-    setBookmarks((prev) => {
-      const filtered = prev.filter((b) => b.ayahId !== ayah.id);
-      const next: BookmarkItem = {
-        ayahId: ayah.id,
+  const handleSignIn = useCallback(async () => {
+    await ensureSignedIn();
+  }, [ensureSignedIn]);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutGoogle();
+    setAuthNotice(null);
+  }, []);
+
+  const toggleHizbComplete = useCallback(
+    async (hizbNumber: number) => {
+      const activeUser = await ensureSignedIn();
+      if (!activeUser) return;
+
+      const today = getLocalDateKey();
+      const prev = challengeRef.current;
+      const nextMap = { ...prev.completedHizbs };
+      if (nextMap[hizbNumber]) {
+        delete nextMap[hizbNumber];
+      } else {
+        nextMap[hizbNumber] = {
+          hizb: hizbNumber,
+          date: today,
+          completedAt: new Date().toISOString()
+        };
+      }
+      const logDates = new Set<string>(prev.activeDays);
+      if (nextMap[hizbNumber]) {
+        logDates.add(today);
+      } else {
+        const anyToday = Object.values(nextMap).some((l) => l.date === today);
+        if (!anyToday) logDates.delete(today);
+      }
+      const nextChallenge: DailyChallengeState = {
+        ...prev,
+        completedHizbs: nextMap,
+        activeDays: Array.from(logDates).sort()
+      };
+      setChallenge(nextChallenge);
+      await persistReadingState(
+        activeUser.uid,
+        nextChallenge,
+        lastReadRef.current,
+        settingsRef.current,
+        reciterIdRef.current
+      );
+    },
+    [ensureSignedIn, persistReadingState]
+  );
+
+  const startNewKhatma = useCallback(async () => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    const prev = challengeRef.current;
+    const isComplete = Object.keys(prev.completedHizbs).length === 60;
+    const nextChallenge: DailyChallengeState = {
+      completedHizbs: {},
+      activeDays: prev.activeDays,
+      khatmasCompleted: prev.khatmasCompleted + (isComplete ? 1 : 0),
+      startedAt: getLocalDateKey()
+    };
+    setChallenge(nextChallenge);
+    await persistReadingState(
+      activeUser.uid,
+      nextChallenge,
+      lastReadRef.current,
+      settingsRef.current,
+      reciterIdRef.current
+    );
+  }, [ensureSignedIn, persistReadingState]);
+
+  const toggleBookmark = useCallback(
+    async (ayah: WarshAyah) => {
+      const activeUser = await ensureSignedIn();
+      if (!activeUser) return;
+
+      const docId = `${activeUser.uid}_${ayah.id}`;
+      const path = `bookmarks/${docId}`;
+      const exists = bookmarksRef.current.some((b) => b.ayahId === ayah.id);
+
+      try {
+        setSyncStatus('syncing');
+        if (exists) {
+          await deleteDoc(doc(db, 'bookmarks', docId));
+        } else {
+          await setDoc(doc(db, 'bookmarks', docId), {
+            ownerId: activeUser.uid,
+            ayahId: ayah.id,
+            hizb: ayah.h,
+            surah: ayah.s,
+            ayahNo: ayah.a,
+            preview: ayah.txt.split(' ').slice(0, 7).join(' ').slice(0, 190),
+            savedAt: new Date().toISOString()
+          });
+        }
+        setSyncStatus('synced');
+      } catch (err) {
+        setSyncStatus('error');
+        handleFirestoreError(err, exists ? OperationType.DELETE : OperationType.WRITE, path);
+      }
+    },
+    [ensureSignedIn]
+  );
+
+  const saveResumeAyah = useCallback(
+    async (ayah: WarshAyah) => {
+      const activeUser = await ensureSignedIn();
+      if (!activeUser) return;
+
+      const preview = ayah.txt.split(' ').slice(0, 7).join(' ').slice(0, 190);
+      const nowIso = new Date().toISOString();
+      const nextLastRead: LastReadPosition = {
         hizb: ayah.h,
+        ayahId: ayah.id,
         surah: ayah.s,
         ayahNo: ayah.a,
         preview,
         savedAt: nowIso
       };
-      return [next, ...filtered].slice(0, 30);
-    });
-  }, []);
+      setLastRead(nextLastRead);
 
-  const saveLastRead = useCallback((hizb: number, ayahId?: number) => {
-    setLastRead((prev) => (ayahId ? { ...prev, hizb, ayahId } : { ...prev, hizb }));
-  }, []);
+      const docId = `${activeUser.uid}_${ayah.id}`;
+      try {
+        await Promise.all([
+          persistReadingState(
+            activeUser.uid,
+            challengeRef.current,
+            nextLastRead,
+            settingsRef.current,
+            reciterIdRef.current
+          ),
+          setDoc(doc(db, 'bookmarks', docId), {
+            ownerId: activeUser.uid,
+            ayahId: ayah.id,
+            hizb: ayah.h,
+            surah: ayah.s,
+            ayahNo: ayah.a,
+            preview,
+            savedAt: nowIso
+          })
+        ]);
+      } catch (err) {
+        setSyncStatus('error');
+        handleFirestoreError(err, OperationType.WRITE, `bookmarks/${docId}`);
+      }
+    },
+    [ensureSignedIn, persistReadingState]
+  );
 
-  const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
-  }, []);
+  // Navigating Hizbs updates in-memory view without forcing a login popup, and syncs silently when signed in
+  const saveLastRead = useCallback(
+    (hizb: number, ayahId?: number) => {
+      const nextLastRead = ayahId
+        ? { ...lastReadRef.current, hizb, ayahId }
+        : { ...lastReadRef.current, hizb };
+      setLastRead(nextLastRead);
+      if (auth.currentUser) {
+        persistReadingState(
+          auth.currentUser.uid,
+          challengeRef.current,
+          nextLastRead,
+          settingsRef.current,
+          reciterIdRef.current
+        ).catch(() => {});
+      }
+    },
+    [persistReadingState]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<ReaderSettings>) => {
+      const nextSettings = { ...settingsRef.current, ...patch };
+      setSettings(nextSettings);
+      if (auth.currentUser) {
+        persistReadingState(
+          auth.currentUser.uid,
+          challengeRef.current,
+          lastReadRef.current,
+          nextSettings,
+          reciterIdRef.current
+        ).catch(() => {});
+      }
+    },
+    [persistReadingState]
+  );
+
+  const saveSyncedReciterId = useCallback(
+    (reciterId: string) => {
+      setSyncedReciterId(reciterId);
+      if (auth.currentUser) {
+        persistReadingState(
+          auth.currentUser.uid,
+          challengeRef.current,
+          lastReadRef.current,
+          settingsRef.current,
+          reciterId
+        ).catch(() => {});
+      }
+    },
+    [persistReadingState]
+  );
+
+  const todayKey = getLocalDateKey();
 
   const stats = useMemo(() => {
     const completedNumbers = Object.keys(challenge.completedHizbs)
@@ -247,17 +571,26 @@ export function useDailyChallenge() {
   const bookmarkSet = useMemo(() => new Set(bookmarks.map((b) => b.ayahId)), [bookmarks]);
 
   return {
+    user,
+    authReady,
+    authNotice,
+    dismissAuthNotice: () => setAuthNotice(null),
+    syncStatus,
+    handleSignIn,
+    handleSignOut,
     challenge,
     stats,
     bookmarks,
     bookmarkSet,
     lastRead,
     settings,
+    syncedReciterId,
     toggleHizbComplete,
     startNewKhatma,
     toggleBookmark,
     saveResumeAyah,
     saveLastRead,
-    updateSettings
+    updateSettings,
+    saveSyncedReciterId
   };
 }

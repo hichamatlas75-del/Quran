@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Flame,
   Trophy,
@@ -7,7 +8,9 @@ import {
   BookOpen,
   RotateCcw,
   Sparkles,
-  Award
+  Award,
+  Cloud,
+  LogIn
 } from 'lucide-react';
 import { WARSH_HIZBS, WARSH_SURAHS } from '../data/warshMeta';
 import type { DailyChallengeLog } from '../types/quran';
@@ -26,6 +29,9 @@ interface DailyChallengeViewProps {
     estimatedFinishAr: string;
     khatmasCompleted: number;
   };
+  user: User | null;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  onSignIn: () => void;
   onOpenHizb: (hizb: number) => void;
   onToggleHizbComplete: (hizb: number) => void;
   onStartNewKhatma: () => void;
@@ -34,6 +40,9 @@ interface DailyChallengeViewProps {
 export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
   completedHizbs,
   stats,
+  user,
+  syncStatus,
+  onSignIn,
   onOpenHizb,
   onToggleHizbComplete,
   onStartNewKhatma
@@ -65,7 +74,38 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
   ];
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
+      {/* Multi-Device Sync Banner */}
+      <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-[var(--emerald-soft)] text-[var(--emerald-deep)] flex items-center justify-center shrink-0">
+            <Cloud className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-xs sm:text-sm font-extrabold text-[var(--emerald-deep)]">
+              {user
+                ? `المزامنة الفورية مفعّلة (${user.email}) ${syncStatus === 'syncing' ? '• جارٍ الحفظ...' : '✓'}`
+                : 'مزامنة الختمة وموضع القراءة بين الهاتف والحاسوب'}
+            </p>
+            <p className="text-[0.72rem] text-[var(--ink-secondary)]">
+              {user
+                ? 'تقدمك في الـ 60 حزباً وآخر آية محفوظة يتحدثان لحظياً على جميع أجهزتك.'
+                : 'سجّل الدخول بحساب Google لحفظ وردك اليومي وعلاماتك ومتابعتها من أي جهاز.'}
+            </p>
+          </div>
+        </div>
+        {!user && (
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] text-xs font-extrabold shadow-sm shrink-0 cursor-pointer"
+          >
+            <LogIn className="w-3.5 h-3.5 text-[#F4D992]" />
+            <span>تسجيل الدخول بـ Google</span>
+          </button>
+        )}
+      </div>
+
       {/* Hero Banner — Today's 1-Hizb Challenge */}
       <div className="relative rounded-3xl bg-gradient-to-bl from-[#0B4232] via-[#105440] to-[#07291F] text-[#FFF9EC] p-6 sm:p-8 border-2 border-[#D4A843]/70 shadow-xl overflow-hidden">
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-6 items-center">
