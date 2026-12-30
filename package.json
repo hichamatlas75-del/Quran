@@ -10,6 +10,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "adhan": "^4.4.6",
     "compression": "^1.8.0",
     "express": "^5.1.0",
     "firebase": "^11.9.0",

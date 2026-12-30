@@ -3,12 +3,15 @@ import type { AppTab } from './types/quran';
 import { useTheme } from './hooks/useTheme';
 import { useWarshData } from './hooks/useWarshData';
 import { useDailyChallenge } from './hooks/useDailyChallenge';
+import { useSpiritualSync } from './hooks/useSpiritualSync';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { Header } from './components/Header';
 import { MushafReader } from './components/MushafReader';
 import { HizbGrid } from './components/HizbGrid';
 import { SurahIndex } from './components/SurahIndex';
 import { DailyChallengeView } from './components/DailyChallengeView';
+import { PrayerTimesView } from './components/PrayerTimesView';
+import { AdhkarTasbihView } from './components/AdhkarTasbihView';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { SearchDialog } from './components/SearchDialog';
 import { toArabicDigits } from './components/Ornaments';
@@ -39,6 +42,19 @@ export function App() {
     saveSyncedReciterId
   } = useDailyChallenge();
 
+  const {
+    spiritual,
+    syncing: spiritualSyncing,
+    incrementTasbih,
+    resetCurrentTasbih,
+    selectTasbihPhrase,
+    setTasbihTarget,
+    markDhikrDone,
+    resetAdhkarDay,
+    updatePrayerLocation,
+    updatePrayerMethod
+  } = useSpiritualSync(user);
+
   const [activeTab, setActiveTab] = useState<AppTab>('reader');
   const [chromeVisible, setChromeVisible] = useState(false);
   const [currentHizb, setCurrentHizb] = useState<number>(1);
@@ -48,7 +64,7 @@ export function App() {
 
   const currentHizbAyahs = useMemo(() => byHizb.get(currentHizb) ?? [], [byHizb, currentHizb]);
 
-  // Automatically sync current Hizb & jump straight to saved resume verse when cloud state loads or updates from another device
+  // Automatically sync current Hizb & jump straight to saved resume verse when cloud state loads or updates
   useEffect(() => {
     if (loading || !user || !lastRead.savedAt) return;
     if (lastAppliedCloudResumeRef.current === lastRead.savedAt) return;
@@ -83,7 +99,9 @@ export function App() {
       reader: `الحزب ${toArabicDigits(currentHizb)} | المصحف المغربي برواية ورش`,
       hizbs: 'فهرس الأحزاب الستين | المصحف المغربي برواية ورش',
       surahs: 'فهرس السور الكريمة | المصحف المغربي برواية ورش',
-      challenge: 'تحدي حزب كل يوم | المصحف المغربي برواية ورش'
+      challenge: 'تحدي حزب كل يوم | المصحف المغربي برواية ورش',
+      prayer: 'مواقيت الصلاة والقبلة | المصحف المغربي برواية ورش',
+      adhkar: 'الأذكار والمسبحة الإلكترونية | المصحف المغربي برواية ورش'
     };
     document.title = titles[activeTab];
   }, [activeTab, currentHizb]);
@@ -161,7 +179,6 @@ export function App() {
         visible={showFloatingChrome}
       />
 
-      {/* Auth Notice / Embedded Webview Fallback Banner */}
       {authNotice && (
         <div
           role="alert"
@@ -256,6 +273,32 @@ export function App() {
             onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
             onToggleHizbComplete={toggleHizbComplete}
             onStartNewKhatma={startNewKhatma}
+          />
+        )}
+
+        {activeTab === 'prayer' && (
+          <PrayerTimesView
+            cityName={spiritual.prayerCityName}
+            lat={spiritual.prayerLat}
+            lng={spiritual.prayerLng}
+            method={spiritual.prayerMethod}
+            onUpdateLocation={updatePrayerLocation}
+            onUpdateMethod={updatePrayerMethod}
+          />
+        )}
+
+        {activeTab === 'adhkar' && (
+          <AdhkarTasbihView
+            spiritual={spiritual}
+            user={user}
+            syncing={spiritualSyncing}
+            onSignIn={handleSignIn}
+            onIncrementTasbih={incrementTasbih}
+            onResetCurrentTasbih={resetCurrentTasbih}
+            onSelectTasbihPhrase={selectTasbihPhrase}
+            onSetTasbihTarget={setTasbihTarget}
+            onMarkDhikrDone={markDhikrDone}
+            onResetAdhkarDay={resetAdhkarDay}
           />
         )}
       </main>

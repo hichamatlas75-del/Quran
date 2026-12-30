@@ -5,8 +5,8 @@ rules_version = '2';
 // ===============================================================
 //
 // This security rules file assumes the following Firestore collections
-// and schemas (aligned with firebase-blueprint.json and
-// src/hooks/useDailyChallenge.ts):
+// and schemas (aligned with firebase-blueprint.json,
+// src/hooks/useDailyChallenge.ts, and src/hooks/useSpiritualSync.ts):
 //
 // 1. Collection: readingState
 //    Document ID: {userId} (Firebase Auth UID of the owner)
@@ -42,6 +42,24 @@ rules_version = '2';
 //      - preview: string (0..200 chars, required)
 //      - savedAt: string (1..40 chars, ISO-8601 timestamp, required)
 //
+// 3. Collection: spiritualState
+//    Document ID: {userId} (Firebase Auth UID of the owner)
+//    Fields (all 14 required, strict schema via hasAll + hasOnly):
+//      - ownerId: string (1..128 chars, required, immutable, must equal {userId})
+//      - tasbihTotal: int (0..10000000, required)
+//      - tasbihToday: int (0..100000, required)
+//      - tasbihTodayDate: string (1..16 chars, required)
+//      - tasbihPhraseId: string (1..48 chars, required)
+//      - tasbihTarget: int (1..10000, required)
+//      - tasbihCurrent: int (0..100000, required)
+//      - prayerCityName: string (1..80 chars, required)
+//      - prayerLat: number (-90..90, required)
+//      - prayerLng: number (-180..180, required)
+//      - prayerMethod: string ('morocco' | 'mwl' | 'umm_al_qura' | 'egypt' | 'uoif' | 'isna', required)
+//      - adhkarDoneDate: string (1..16 chars, required)
+//      - adhkarDoneIds: list of unique strings (0..40 items, each 1..40 chars, required)
+//      - updatedAt: string (1..40 chars, ISO-8601 timestamp, required)
+//
 // ===============================================================
 // Principal Access Matrix
 // ===============================================================
@@ -54,6 +72,9 @@ rules_version = '2';
 // | /bookmarks/{bookmarkId}    | Unauthenticated | No  | No   | No     | No     | No     |
 // | /bookmarks/{bookmarkId}    | Other Auth User | No  | No   | No     | No     | No     |
 // | /bookmarks/{bookmarkId}    | Owner (ownerId) | Yes | Own* | Valid* | Valid* | Yes    |
+// | /spiritualState/{userId}   | Unauthenticated | No  | No   | No     | No     | No     |
+// | /spiritualState/{userId}   | Other Auth User | No  | No   | No     | No     | No     |
+// | /spiritualState/{userId}   | Owner (userId)  | Yes | No   | Valid* | Valid* | Yes    |
 // | /{document=**} (all other) | Any             | No  | No   | No     | No     | No     |
 //
 // * Valid = passes full schema, type, range, size, and immutability validators.
@@ -210,6 +231,74 @@ service cloud.firestore {
         && isValidString(data.savedAt, 1, 40);
     }
 
+    function isValidAdhkarDoneIds(ids) {
+      return ids is list
+        && ids.size() <= 40
+        && ids.toSet().size() == ids.size()
+        && (
+          ids.size() == 0
+          || (
+            isValidString(ids[0], 1, 40)
+            && isValidString(ids[ids.size() - 1], 1, 40)
+          )
+        );
+    }
+
+    function isValidSpiritualState(data) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'tasbihTotal',
+          'tasbihToday',
+          'tasbihTodayDate',
+          'tasbihPhraseId',
+          'tasbihTarget',
+          'tasbihCurrent',
+          'prayerCityName',
+          'prayerLat',
+          'prayerLng',
+          'prayerMethod',
+          'adhkarDoneDate',
+          'adhkarDoneIds',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'tasbihTotal',
+          'tasbihToday',
+          'tasbihTodayDate',
+          'tasbihPhraseId',
+          'tasbihTarget',
+          'tasbihCurrent',
+          'prayerCityName',
+          'prayerLat',
+          'prayerLng',
+          'prayerMethod',
+          'adhkarDoneDate',
+          'adhkarDoneIds',
+          'updatedAt'
+        ])
+        && isValidString(data.ownerId, 1, 128)
+        && isValidIntRange(data.tasbihTotal, 0, 10000000)
+        && isValidIntRange(data.tasbihToday, 0, 100000)
+        && isValidString(data.tasbihTodayDate, 1, 16)
+        && isValidString(data.tasbihPhraseId, 1, 48)
+        && isValidIntRange(data.tasbihTarget, 1, 10000)
+        && isValidIntRange(data.tasbihCurrent, 0, 100000)
+        && isValidString(data.prayerCityName, 1, 80)
+        && data.prayerLat is number
+        && data.prayerLat >= -90
+        && data.prayerLat <= 90
+        && data.prayerLng is number
+        && data.prayerLng >= -180
+        && data.prayerLng <= 180
+        && data.prayerMethod is string
+        && data.prayerMethod in ['morocco', 'mwl', 'umm_al_qura', 'egypt', 'uoif', 'isna']
+        && isValidString(data.adhkarDoneDate, 1, 16)
+        && isValidAdhkarDoneIds(data.adhkarDoneIds)
+        && isValidString(data.updatedAt, 1, 40);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -240,6 +329,20 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['ownerId', 'ayahId'])
         && isValidBookmark(request.resource.data);
       allow delete: if isDocOwner();
+    }
+
+    // Per-user synchronized Tasbih counter, daily Adhkar progress, and Prayer Times preferences
+    match /spiritualState/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidSpiritualState(request.resource.data);
+      allow update: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidSpiritualState(request.resource.data);
+      allow delete: if isOwner(userId);
     }
 
     // ===============================================================

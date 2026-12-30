@@ -15,7 +15,9 @@ import {
   Plus,
   LogIn,
   LogOut,
-  Cloud
+  Cloud,
+  Clock,
+  Sparkles
 } from 'lucide-react';
 import type { AppTab, BookmarkItem, ReaderSettings } from '../types/quran';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
@@ -105,10 +107,12 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'surahs', label: 'السور', icon: <List className="w-4 h-4" /> },
     {
       id: 'challenge',
-      label: 'تحدي حزب يومياً',
+      label: 'تحدي اليوم',
       icon: <Flame className="w-4 h-4" />,
       badge: isTodayDone ? '✓' : `${toArabicDigits(completedCount)}/60`
-    }
+    },
+    { id: 'prayer', label: 'الصلاة', icon: <Clock className="w-4 h-4" /> },
+    { id: 'adhkar', label: 'الأذكار', icon: <Sparkles className="w-4 h-4" /> }
   ];
 
   const headerPositionClass = immersiveMode
@@ -516,12 +520,12 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Mobile Bottom-of-Header Navigation Strip */}
+      {/* Mobile Bottom-of-Header Navigation Strip (6 crisp compact tabs) */}
       <nav
         aria-label="التنقل للهاتف"
-        className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5"
+        className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1.5"
       >
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-6 gap-1">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -530,7 +534,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[0.72rem] font-bold transition-colors cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-xl text-[0.65rem] font-bold transition-colors cursor-pointer ${
                   active
                     ? 'bg-[var(--emerald-deep)] text-[#FFF9EC]'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'

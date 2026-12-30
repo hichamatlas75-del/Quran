@@ -27,9 +27,54 @@ export interface WarshReciter {
   featured?: boolean;
 }
 
-export type AppTab = 'reader' | 'hizbs' | 'surahs' | 'challenge';
+export type AppTab = 'reader' | 'hizbs' | 'surahs' | 'challenge' | 'prayer' | 'adhkar';
 
 export type ReadingMode = 'mushaf' | 'verses';
+
+export type PrayerMethodId = 'morocco' | 'mwl' | 'umm_al_qura' | 'egypt' | 'uoif' | 'isna';
+
+export interface CityPreset {
+  id: string;
+  nameAr: string;
+  countryAr: string;
+  lat: number;
+  lng: number;
+  method: PrayerMethodId;
+}
+
+export type DhikrCategory = 'sabah' | 'masa' | 'after_prayer' | 'sleep' | 'quran_dua';
+
+export interface DhikrItem {
+  id: string;
+  category: DhikrCategory;
+  titleAr: string;
+  textAr: string;
+  targetCount: number;
+  benefitAr: string;
+  sourceAr: string;
+}
+
+export interface TasbihPhrase {
+  id: string;
+  textAr: string;
+  subAr: string;
+  defaultTarget: number;
+}
+
+export interface SpiritualState {
+  tasbihTotal: number;
+  tasbihToday: number;
+  tasbihTodayDate: string;
+  tasbihPhraseId: string;
+  tasbihTarget: number;
+  tasbihCurrent: number;
+  prayerCityName: string;
+  prayerLat: number;
+  prayerLng: number;
+  prayerMethod: PrayerMethodId;
+  adhkarDoneDate: string;
+  adhkarDoneIds: string[];
+}
 
 export interface BookmarkItem {
   ayahId: number;

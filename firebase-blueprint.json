@@ -49,7 +49,7 @@
           "maxLength": 40
         }
       },
-      "required": ["ownerId", "completedHizbs", "activeDays", "khatmasCompleted", "startedAt", "lastRead", "settings", "updatedAt"]
+      "required": ["ownerId", "completedHizbs", "activeDays", "khatmasCompleted", "startedAt", "lastRead", "settings", "reciterId", "updatedAt"]
     },
     "Bookmark": {
       "title": "Bookmark",
@@ -97,6 +97,92 @@
         }
       },
       "required": ["ownerId", "ayahId", "hizb", "surah", "ayahNo", "preview", "savedAt"]
+    },
+    "SpiritualState": {
+      "title": "SpiritualState",
+      "description": "Per-user synchronized Tasbih counter, Daily Adhkar completion list, and Prayer Times location/method.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner (must match document ID)",
+          "maxLength": 128
+        },
+        "tasbihTotal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "tasbihToday": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "tasbihTodayDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "tasbihPhraseId": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "tasbihTarget": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "tasbihCurrent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "prayerCityName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "prayerLat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "prayerLng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "prayerMethod": {
+          "type": "string",
+          "enum": ["morocco", "mwl", "umm_al_qura", "egypt", "uoif", "isna"]
+        },
+        "adhkarDoneDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "adhkarDoneIds": {
+          "type": "array",
+          "maxItems": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "tasbihTotal",
+        "tasbihToday",
+        "tasbihTodayDate",
+        "tasbihPhraseId",
+        "tasbihTarget",
+        "tasbihCurrent",
+        "prayerCityName",
+        "prayerLat",
+        "prayerLng",
+        "prayerMethod",
+        "adhkarDoneDate",
+        "adhkarDoneIds",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -107,6 +193,10 @@
     "/bookmarks/{bookmarkId}": {
       "schema": "Bookmark",
       "description": "Stores each authenticated user's saved Quran bookmarks, keyed by {uid}_{ayahId} and queried with where('ownerId', '==', uid)."
+    },
+    "/spiritualState/{userId}": {
+      "schema": "SpiritualState",
+      "description": "Stores each authenticated user's synchronized Tasbih counter, daily Adhkar progress, and Prayer Times location/method."
     }
   }
 }
