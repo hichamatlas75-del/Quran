@@ -137,9 +137,19 @@ export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('reader');
   const [chromeVisible, setChromeVisible] = useState(false);
   const [currentHizb, setCurrentHizb] = useState<number>(() => loadInitialHizb());
-  const [targetAyahId, setTargetAyahId] = useState<number | null>(null);
+  const [targetAyah, setTargetAyah] = useState<{ ayahId: number; nonce: number } | null>(null);
+  const jumpNonceRef = useRef<number>(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const lastAppliedCloudResumeRef = useRef<string>('');
+
+  const requestJumpToAyah = useCallback((ayahId: number) => {
+    jumpNonceRef.current += 1;
+    setTargetAyah({ ayahId, nonce: jumpNonceRef.current });
+  }, []);
+
+  const handleClearTargetAyah = useCallback(() => {
+    setTargetAyah(null);
+  }, []);
 
   const currentHizbAyahs = useMemo(() => byHizb.get(currentHizb) ?? [], [byHizb, currentHizb]);
 
@@ -164,9 +174,9 @@ export function App() {
       }
     }
     if (latestRibbon.ayahId) {
-      setTargetAyahId(latestRibbon.ayahId);
+      requestJumpToAyah(latestRibbon.ayahId);
     }
-  }, [loading, user, lastRead, challengeLastRead]);
+  }, [loading, user, lastRead, challengeLastRead, requestJumpToAyah]);
 
   const handleChangeHizb = useCallback(
     (hizb: number) => {
@@ -222,14 +232,14 @@ export function App() {
     (hizb: number, ayahId?: number) => {
       handleChangeHizb(hizb);
       if (ayahId) {
-        setTargetAyahId(ayahId);
+        requestJumpToAyah(ayahId);
       } else {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
       setActiveTab('reader');
       setChromeVisible(false);
     },
-    [handleChangeHizb]
+    [handleChangeHizb, requestJumpToAyah]
   );
 
   const handleJumpToRegularResume = useCallback(() => {
@@ -350,8 +360,8 @@ export function App() {
             isHizbCompleted={Boolean(challenge.completedHizbs[currentHizb])}
             isSuggestedToday={stats.suggestedHizb === currentHizb}
             chromeVisible={chromeVisible}
-            targetAyahId={targetAyahId}
-            onClearTargetAyah={() => setTargetAyahId(null)}
+            targetAyah={targetAyah}
+            onClearTargetAyah={handleClearTargetAyah}
             onToggleChrome={() => setChromeVisible((v) => !v)}
             onHideChrome={() => setChromeVisible(false)}
             onChangeHizb={handleChangeHizb}

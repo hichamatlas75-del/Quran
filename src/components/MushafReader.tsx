@@ -44,7 +44,7 @@ interface MushafReaderProps {
   isHizbCompleted: boolean;
   isSuggestedToday: boolean;
   chromeVisible: boolean;
-  targetAyahId: number | null;
+  targetAyah: { ayahId: number; nonce: number } | null;
   onClearTargetAyah: () => void;
   onToggleChrome: () => void;
   onHideChrome: () => void;
@@ -77,7 +77,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   isHizbCompleted,
   isSuggestedToday,
   chromeVisible,
-  targetAyahId,
+  targetAyah,
   onClearTargetAyah,
   onToggleChrome,
   onHideChrome,
@@ -95,6 +95,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   const hizbMeta = WARSH_HIZBS[currentHizb - 1];
   const [selectedThumn, setSelectedThumn] = useState<number>(1);
   const [selectedAyah, setSelectedAyah] = useState<WarshAyah | null>(null);
+  const [highlightedAyahId, setHighlightedAyahId] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [justSavedKind, setJustSavedKind] = useState<'challenge' | 'regular' | null>(null);
   const [sharingImageId, setSharingImageId] = useState<number | null>(null);
@@ -117,23 +118,102 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     return () => window.clearTimeout(t);
   }, [swipeFeedback]);
 
+  useEffect(() => {
+    if (!highlightedAyahId) return;
+    const t = window.setTimeout(() => setHighlightedAyahId(null), 6500);
+    return () => window.clearTimeout(t);
+  }, [highlightedAyahId]);
+
   // Reset selected thumn & verse popup when changing hizb
   useEffect(() => {
     setSelectedThumn(1);
     setSelectedAyah(null);
   }, [currentHizb]);
 
-  // Auto-scroll to targeted ayah (saved resume position, search, or bookmark jump)
+  // Resilient scroll-to-ayah for search results, bookmarks, and resume ribbons
+  // Handles mobile virtual keyboard dismissal, modal focus restoration, and multi-line RTL spans
   useEffect(() => {
-    if (!targetAyahId || ayahs.length === 0) return;
-    const el = ayahRefs.current.get(targetAyahId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const found = ayahs.find((a) => a.id === targetAyahId);
-      if (found) setSelectedThumn(found.ti);
+    if (!targetAyah || ayahs.length === 0) return;
+    const { ayahId } = targetAyah;
+    const found = ayahs.find((a) => a.id === ayahId);
+    if (!found) return; // Wait until the target Hizb's ayahs are rendered
+
+    setSelectedThumn(found.ti);
+    setHighlightedAyahId(ayahId);
+
+    let cancelled = false;
+    let userInteracted = false;
+    const markUserInteracted = () => {
+      userInteracted = true;
+    };
+    window.addEventListener('touchstart', markUserInteracted, { passive: true, once: true });
+    window.addEventListener('wheel', markUserInteracted, { passive: true, once: true });
+
+    const scrollToTarget = (forceInstant: boolean) => {
+      if (cancelled || userInteracted) return;
+      const el =
+        ayahRefs.current.get(ayahId) ??
+        (document.querySelector(`[data-ayah-id="${ayahId}"]`) as HTMLElement | null);
+      if (!el) return;
+
+      // Use first line rect for wrapped inline RTL spans so the start of the verse is centered
+      const rect = el.getClientRects()[0] ?? el.getBoundingClientRect();
+      const desiredTop = window.innerHeight * 0.36;
+      const delta = rect.top - desiredTop;
+      const nextTop = Math.max(0, window.scrollY + delta);
+
+      // Avoid long smooth scrolls (> 1.2 screens) that mobile keyboard resize can abort mid-flight
+      const useInstant = forceInstant || Math.abs(delta) > window.innerHeight * 1.2;
+      window.scrollTo({
+        top: nextTop,
+        behavior: useInstant ? 'auto' : 'smooth'
+      });
+    };
+
+    const timers: number[] = [];
+    const raf1 = window.requestAnimationFrame(() => {
+      const raf2 = window.requestAnimationFrame(() => {
+        scrollToTarget(false);
+      });
+      timers.push(raf2);
+    });
+
+    // Re-verify after mobile soft keyboard / modal top-layer finishes collapsing
+    const t1 = window.setTimeout(() => {
+      if (cancelled || userInteracted) return;
+      const el =
+        ayahRefs.current.get(ayahId) ??
+        (document.querySelector(`[data-ayah-id="${ayahId}"]`) as HTMLElement | null);
+      if (!el) return;
+      const rect = el.getClientRects()[0] ?? el.getBoundingClientRect();
+      if (rect.top < 48 || rect.top > window.innerHeight * 0.72) {
+        scrollToTarget(true);
+      }
+    }, 180);
+
+    const t2 = window.setTimeout(() => {
+      if (cancelled || userInteracted) return;
+      const el =
+        ayahRefs.current.get(ayahId) ??
+        (document.querySelector(`[data-ayah-id="${ayahId}"]`) as HTMLElement | null);
+      if (!el) return;
+      const rect = el.getClientRects()[0] ?? el.getBoundingClientRect();
+      if (rect.top < 48 || rect.top > window.innerHeight * 0.72) {
+        scrollToTarget(true);
+      }
       onClearTargetAyah();
-    }
-  }, [targetAyahId, ayahs, onClearTargetAyah]);
+    }, 420);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      timers.forEach((id) => window.cancelAnimationFrame(id));
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.removeEventListener('touchstart', markUserInteracted);
+      window.removeEventListener('wheel', markUserInteracted);
+    };
+  }, [targetAyah, ayahs, onClearTargetAyah]);
 
   // Smart non-jitter auto-scroll when synchronized audio advances
   useEffect(() => {
@@ -586,6 +666,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                         const thumnInfo = THUMN_LABELS[ayah.ti];
                         const isActiveAudio = activeAyahId === ayah.id && isPlaying;
                         const isSelected = selectedAyah?.id === ayah.id;
+                        const isHighlighted = highlightedAyahId === ayah.id;
                         const isChallengeMark = savedChallengeAyahId === ayah.id;
                         const isRegularMark = savedRegularAyahId === ayah.id;
                         const isBookmarked = bookmarkSet.has(ayah.id);
@@ -610,6 +691,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                             )}
 
                             <span
+                              data-ayah-id={ayah.id}
                               ref={(node) => {
                                 if (node) ayahRefs.current.set(ayah.id, node);
                                 else ayahRefs.current.delete(ayah.id);
@@ -618,9 +700,11 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                               className={`ayah-inline ${
                                 isActiveAudio
                                   ? 'ayah-inline-active'
-                                  : isSelected
-                                    ? 'bg-[var(--gold-soft)] ring-1 ring-[var(--gold-primary)]/60'
-                                    : ''
+                                  : isHighlighted
+                                    ? 'ayah-inline-target'
+                                    : isSelected
+                                      ? 'bg-[var(--gold-soft)] ring-1 ring-[var(--gold-primary)]/60'
+                                      : ''
                               } ${isChallengeMark || isRegularMark || isBookmarked ? 'ayah-inline-bookmarked' : ''}`}
                             >
                               {isChallengeMark && (
@@ -648,7 +732,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                                   ۩ سجدة
                                 </span>
                               )}
-                              <AyahRosette number={ayah.a} active={isActiveAudio || isSelected} />
+                              <AyahRosette number={ayah.a} active={isActiveAudio || isSelected || isHighlighted} />
                             </span>{' '}
                           </React.Fragment>
                         );
@@ -662,12 +746,14 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                           ayah.id === hizbMeta.thumns[ayah.ti - 1]?.startAyahId;
                         const thumnInfo = THUMN_LABELS[ayah.ti];
                         const isActiveAudio = activeAyahId === ayah.id && isPlaying;
+                        const isHighlighted = highlightedAyahId === ayah.id;
                         const isChallengeMark = savedChallengeAyahId === ayah.id;
                         const isRegularMark = savedRegularAyahId === ayah.id;
 
                         return (
                           <div
                             key={ayah.id}
+                            data-ayah-id={ayah.id}
                             ref={(node) => {
                               if (node) {
                                 ayahRefs.current.set(ayah.id, node);
@@ -679,8 +765,8 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                             }}
                             onClick={(e) => handleAyahTap(e, ayah)}
                             className={`rounded-2xl p-3.5 sm:p-5 border transition-all cursor-pointer ${
-                              isActiveAudio
-                                ? 'bg-[var(--gold-soft)]/75 border-[var(--gold-primary)] shadow-md'
+                              isActiveAudio || isHighlighted
+                                ? 'bg-[var(--gold-soft)]/80 border-[var(--gold-primary)] ring-2 ring-[var(--gold-primary)]/45 shadow-md'
                                 : isChallengeMark
                                   ? 'bg-[var(--gold-soft)]/45 border-[#D4A843]/75'
                                   : isRegularMark

@@ -55,6 +55,16 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
     }
   };
 
+  const handleSelectResult = (hizb: number, ayahId: number) => {
+    // Dismiss mobile virtual keyboard & close modal cleanly before navigating
+    inputRef.current?.blur();
+    if (dialogRef.current?.open) {
+      dialogRef.current.close();
+    }
+    onSelectAyah(hizb, ayahId);
+    onClose();
+  };
+
   return (
     <dialog
       ref={dialogRef}
@@ -90,7 +100,7 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
         </div>
 
         {/* Results Body */}
-        <div className="max-h-[65vh] overflow-y-auto p-4 space-y-4">
+        <div className="max-h-[min(65dvh,calc(100dvh-7rem))] overflow-y-auto overscroll-contain p-4 space-y-4">
           {query.trim().length < 2 && (
             <div className="text-center py-8 space-y-2">
               <RubStarIcon className="w-10 h-10 mx-auto text-[var(--gold-primary)]/70" />
@@ -111,10 +121,8 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
                   <button
                     key={s.number}
                     type="button"
-                    onClick={() => {
-                      onSelectAyah(s.startHizb, s.startAyahId);
-                      onClose();
-                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelectResult(s.startHizb, s.startAyahId)}
                     className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--emerald-soft)]/70 hover:bg-[var(--emerald-deep)] hover:text-white text-[var(--emerald-deep)] border border-[var(--border-ornate)] transition-colors cursor-pointer"
                   >
                     <span className="font-amiri font-bold text-lg">سورة {s.nameAr}</span>
@@ -137,10 +145,8 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
                     <li key={a.id}>
                       <button
                         type="button"
-                        onClick={() => {
-                          onSelectAyah(a.h, a.id);
-                          onClose();
-                        }}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSelectResult(a.h, a.id)}
                         className="w-full text-start p-3 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--gold-soft)]/70 border border-[var(--border-subtle)] hover:border-[var(--gold-primary)] transition-all cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs font-bold text-[var(--emerald-deep)] mb-1">

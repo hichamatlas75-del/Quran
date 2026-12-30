@@ -265,6 +265,27 @@ a,
   border-bottom: 2px dotted var(--emerald-rich);
 }
 
+@keyframes target-ayah-glow {
+  0% {
+    background-color: color-mix(in srgb, var(--gold-bright) 48%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold-primary) 75%, transparent);
+  }
+  55% {
+    background-color: color-mix(in srgb, var(--gold-primary) 30%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold-primary) 55%, transparent);
+  }
+  100% {
+    background-color: color-mix(in srgb, var(--gold-primary) 22%, transparent);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--gold-primary) 45%, transparent);
+  }
+}
+
+.ayah-inline-target {
+  background-color: color-mix(in srgb, var(--gold-primary) 26%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold-primary) 65%, transparent);
+  animation: target-ayah-glow 1.6s ease-out 2;
+}
+
 /* Hide scrollbars cleanly for horizontal swipeable mobile strips */
 .no-scrollbar {
   scrollbar-width: none;
@@ -285,15 +306,21 @@ a,
   outline-offset: 2px;
 }
 
-/* Native Modal Dialog Backdrop */
+/* Native Modal Dialog Backdrop — top-anchored so mobile virtual keyboard never shifts results mid-tap */
 dialog.andalusian-dialog {
   background: transparent;
   border: none;
   padding: 0;
   max-width: min(44rem, calc(100vw - 1.5rem));
   width: 100%;
-  margin: auto;
+  margin: max(0.75rem, env(safe-area-inset-top)) auto auto;
   color: var(--ink-primary);
+}
+
+@media (min-width: 640px) {
+  dialog.andalusian-dialog {
+    margin-top: min(10vh, 5rem);
+  }
 }
 
 dialog.andalusian-dialog::backdrop {
@@ -329,7 +356,8 @@ dialog.andalusian-dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .today-hizb-pulse {
+  .today-hizb-pulse,
+  .ayah-inline-target {
     animation: none;
   }
 }
