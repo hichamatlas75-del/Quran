@@ -8,6 +8,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'الجزائر',
     styleAr: 'تلاوة متزامنة آية بآية — ورش عن نافع',
     mode: 'ayah',
+    riwayah: 'warsh',
     baseUrl: 'https://everyayah.com/data/warsh/warsh_yassin_al_jazaery_64kbps/',
     featured: true
   },
@@ -17,6 +18,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'السعودية',
     styleAr: 'تلاوة متزامنة آية بآية — ورش عن نافع',
     mode: 'ayah',
+    riwayah: 'warsh',
     baseUrl: 'https://everyayah.com/data/warsh/warsh_ibrahim_aldosary_128kbps/',
     featured: true
   },
@@ -26,7 +28,39 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'مصر',
     styleAr: 'تلاوة متزامنة آية بآية — ورش عن نافع',
     mode: 'ayah',
+    riwayah: 'warsh',
     baseUrl: 'https://everyayah.com/data/warsh/warsh_Abdul_Basit_128kbps/'
+  },
+  // Synchronized Ayah-by-Ayah Renowned Reciters (Saad Al-Ghamdi, Saud Al-Shuraim, Abdulrahman Al-Sudais)
+  {
+    id: 'saad-alghamdi-ayah',
+    nameAr: 'الشيخ سعد الغامدي',
+    originAr: 'السعودية',
+    styleAr: 'تلاوة متزامنة آية بآية — حفص',
+    mode: 'ayah',
+    riwayah: 'hafs',
+    baseUrl: 'https://everyayah.com/data/Ghamadi_40kbps/',
+    featured: true
+  },
+  {
+    id: 'saud-shuraim-ayah',
+    nameAr: 'الشيخ سعود الشريم',
+    originAr: 'السعودية',
+    styleAr: 'تلاوة متزامنة آية بآية — حفص',
+    mode: 'ayah',
+    riwayah: 'hafs',
+    baseUrl: 'https://everyayah.com/data/Saood_ash-Shuraym_128kbps/',
+    featured: true
+  },
+  {
+    id: 'abdulrahman-sudais-ayah',
+    nameAr: 'الشيخ عبد الرحمن السديس',
+    originAr: 'السعودية',
+    styleAr: 'تلاوة متزامنة آية بآية — حفص',
+    mode: 'ayah',
+    riwayah: 'hafs',
+    baseUrl: 'https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/',
+    featured: true
   },
   // Renowned Moroccan & Classic Warsh Full-Surah Reciters (MP3Quran CDN)
   {
@@ -35,6 +69,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'المغرب',
     styleAr: 'تلاوة السورة كاملة — ورش عن نافع',
     mode: 'surah',
+    riwayah: 'warsh',
     baseUrl: 'https://cdn.mp3quran.net/audio/omar-kazabri/r1/',
     featured: true
   },
@@ -44,6 +79,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'المغرب',
     styleAr: 'تلاوة السورة كاملة — ورش عن نافع',
     mode: 'surah',
+    riwayah: 'warsh',
     baseUrl: 'https://cdn.mp3quran.net/audio/laayoun-kouchi/r1/',
     featured: true
   },
@@ -53,6 +89,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'المغرب',
     styleAr: 'تلاوة السورة كاملة — ورش عن نافع',
     mode: 'surah',
+    riwayah: 'warsh',
     baseUrl: 'https://cdn.mp3quran.net/audio/abdelmoujib-benkirane/r1/'
   },
   {
@@ -61,6 +98,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'المغرب',
     styleAr: 'تلاوة السورة كاملة — ورش عن نافع',
     mode: 'surah',
+    riwayah: 'warsh',
     baseUrl: 'https://cdn.mp3quran.net/audio/abdulkareem-edghouch/r1/'
   },
   {
@@ -69,6 +107,7 @@ export const WARSH_RECITERS: WarshReciter[] = [
     originAr: 'مصر',
     styleAr: 'تلاوة السورة كاملة — ورش عن نافع',
     mode: 'surah',
+    riwayah: 'warsh',
     baseUrl: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r3/',
     featured: true
   }

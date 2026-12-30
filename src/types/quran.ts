@@ -24,6 +24,7 @@ export interface WarshReciter {
   originAr: string;
   styleAr: string;
   mode: ReciterMode;
+  riwayah: 'warsh' | 'hafs';
   baseUrl: string;
   featured?: boolean;
 }

@@ -72,9 +72,36 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   onToggleRepeat
 }) => {
   const [mobileExpanded, setMobileExpanded] = useState(false);
-  const ayahReciters = WARSH_RECITERS.filter((r) => r.mode === 'ayah');
+  const warshAyahReciters = WARSH_RECITERS.filter((r) => r.mode === 'ayah' && r.riwayah === 'warsh');
+  const hafsAyahReciters = WARSH_RECITERS.filter((r) => r.mode === 'ayah' && r.riwayah === 'hafs');
   const surahReciters = WARSH_RECITERS.filter((r) => r.mode === 'surah');
   const activeSurah = WARSH_SURAHS[activeSurahNumber - 1];
+
+  const renderReciterOptions = () => (
+    <>
+      <optgroup label="قراء ورش عن نافع — تزامن فوري آية بآية" className="bg-[#0B3D2E] text-white">
+        {warshAyahReciters.map((r) => (
+          <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
+            {r.nameAr} — ورش (آية بآية)
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="قراء الحرمين — تزامن فوري آية بآية (حفص)" className="bg-[#0B3D2E] text-white">
+        {hafsAyahReciters.map((r) => (
+          <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
+            {r.nameAr} — تزامن آية بآية
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="قراء المغرب وورش — سورة كاملة (تزامن ذكي)" className="bg-[#0B3D2E] text-white">
+        {surahReciters.map((r) => (
+          <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
+            {r.nameAr} ({r.originAr}) — ورش (سورة كاملة)
+          </option>
+        ))}
+      </optgroup>
+    </>
+  );
 
   const statusText = activeAyah
     ? `سورة ${WARSH_SURAHS[activeAyah.s - 1]?.nameAr} • آية ${toArabicDigits(activeAyah.a)}${
@@ -86,7 +113,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
 
   return (
     <aside
-      aria-label="مشغل التلاوة الصوتية برواية ورش"
+      aria-label="مشغل التلاوة الصوتية للقرآن الكريم"
       className="fixed bottom-0 inset-x-0 z-40 border-t border-[#D4A843]/70 bg-gradient-to-l from-[#0A3A2C] via-[#0E4A38] to-[#082C21] text-[#FFF9EC] shadow-[0_-10px_35px_rgba(0,0,0,0.3)] pb-safe"
     >
       {/* Live Thin Golden Progress Line across top edge */}
@@ -174,7 +201,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           <div className="sm:hidden pt-2 border-t border-white/15 space-y-2.5">
             <div>
               <label htmlFor="reciter-select-mobile" className="block text-[0.7rem] font-bold text-[#F4D992] mb-1">
-                اختر القارئ برواية ورش عن نافع:
+                اختر القارئ:
               </label>
               <select
                 id="reciter-select-mobile"
@@ -185,20 +212,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 }}
                 className="w-full bg-white/12 text-[#FFF9EC] border border-[#E7C26B]/45 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
               >
-                <optgroup label="تزامن فوري دقيق آية بآية (ورش)" className="bg-[#0B3D2E] text-white">
-                  {ayahReciters.map((r) => (
-                    <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
-                      {r.nameAr} — تزامن فوري آية بآية
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="قراء المغرب وورش — سورة كاملة (تزامن ذكي)" className="bg-[#0B3D2E] text-white">
-                  {surahReciters.map((r) => (
-                    <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
-                      {r.nameAr} ({r.originAr}) — سورة كاملة
-                    </option>
-                  ))}
-                </optgroup>
+                {renderReciterOptions()}
               </select>
             </div>
 
@@ -263,7 +277,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <label htmlFor="reciter-select" className="visually-hidden">
-                  اختيار القارئ برواية ورش
+                  اختيار القارئ
                 </label>
                 <select
                   id="reciter-select"
@@ -274,20 +288,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                   }}
                   className="bg-white/12 text-[#FFF9EC] border border-[#E7C26B]/45 rounded-lg px-2.5 py-1 text-sm font-bold max-w-full truncate cursor-pointer"
                 >
-                  <optgroup label="تزامن فوري دقيق آية بآية (ورش عن نافع)" className="bg-[#0B3D2E] text-white">
-                    {ayahReciters.map((r) => (
-                      <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
-                        {r.nameAr} — تزامن فوري آية بآية
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="قراء المغرب وورش — سورة كاملة (تزامن ذكي)" className="bg-[#0B3D2E] text-white">
-                    {surahReciters.map((r) => (
-                      <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
-                        {r.nameAr} ({r.originAr}) — سورة كاملة
-                      </option>
-                    ))}
-                  </optgroup>
+                  {renderReciterOptions()}
                 </select>
               </div>
 
