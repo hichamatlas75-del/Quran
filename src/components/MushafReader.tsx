@@ -13,10 +13,12 @@ import {
   LayoutGrid,
   X,
   Image as ImageIcon,
-  Flame
+  Flame,
+  ChevronsDown
 } from 'lucide-react';
 import type { WarshAyah, ReaderSettings, WarshReciter } from '../types/quran';
 import { WARSH_HIZBS, WARSH_SURAHS, THUMN_LABELS } from '../data/warshMeta';
+import { useAutoScroll } from '../hooks/useAutoScroll';
 import { AyahImageModal } from './AyahImageModal';
 import {
   AyahRosette,
@@ -105,6 +107,12 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
   const thumnRefs = useRef<Map<number, HTMLElement>>(new Map());
   const touchStartRef = useRef<{ x: number; y: number; ts: number } | null>(null);
+
+  const autoScroll = useAutoScroll({
+    fontSizeRem: settings.fontSizeRem,
+    shouldPause: isPlaying || Boolean(selectedAyah) || Boolean(imageModalAyah),
+    resetKey: currentHizb
+  });
 
   // Gentle 4-second auto-fading hint once per session so user immediately knows screen-tap reveals menus
   useEffect(() => {
@@ -481,6 +489,31 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                     </span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (autoScroll.isActive) {
+                      autoScroll.stop();
+                    } else {
+                      autoScroll.start();
+                      onHideChrome();
+                    }
+                  }}
+                  aria-pressed={autoScroll.isActive}
+                  aria-label="التمرير التلقائي للقراءة دون لمس الشاشة"
+                  title="تمرير تلقائي للقراءة دون صوت"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    autoScroll.isActive
+                      ? 'bg-[#D4A843] border-[#D4A843] text-[#07291F]'
+                      : 'bg-white/10 hover:bg-white/18 border-[#E7C26B]/50 text-[#FFF8EA]'
+                  }`}
+                >
+                  <ChevronsDown className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {autoScroll.isActive ? 'إيقاف التمرير' : 'تمرير تلقائي'}
+                  </span>
+                </button>
 
                 <button
                   type="button"
@@ -1073,6 +1106,62 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* DISCREET FLOATING AUTO-SCROLL PILL (Visible ONLY while hands-free auto-scroll is active!) */}
+      {autoScroll.isActive && !selectedAyah && !imageModalAyah && (
+        <div
+          className="fixed inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
+          style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
+          <div
+            role="region"
+            aria-label="التحكم في التمرير التلقائي"
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#0B4232]/92 text-[#FFF8EA] border border-[#D4A843]/75 shadow-xl backdrop-blur-md"
+          >
+            <span className="inline-flex items-center gap-1 ps-1 text-[0.7rem] font-bold text-[#F4D992]">
+              <ChevronsDown className="w-3.5 h-3.5 animate-bounce" />
+            </span>
+
+            <div className="inline-flex items-center rounded-full bg-white/10 p-0.5 border border-white/15">
+              <button
+                type="button"
+                onClick={() => autoScroll.setSpeed(1)}
+                aria-pressed={autoScroll.speed === 1}
+                className={`px-2.5 py-1 rounded-full text-[0.7rem] font-extrabold transition-colors cursor-pointer ${
+                  autoScroll.speed === 1
+                    ? 'bg-[#D4A843] text-[#07291F]'
+                    : 'text-[#E8DFC8] hover:text-white'
+                }`}
+              >
+                1 • هادئ
+              </button>
+              <button
+                type="button"
+                onClick={() => autoScroll.setSpeed(2)}
+                aria-pressed={autoScroll.speed === 2}
+                className={`px-2.5 py-1 rounded-full text-[0.7rem] font-extrabold transition-colors cursor-pointer ${
+                  autoScroll.speed === 2
+                    ? 'bg-[#D4A843] text-[#07291F]'
+                    : 'text-[#E8DFC8] hover:text-white'
+                }`}
+              >
+                2 • متوسط
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={autoScroll.stop}
+              aria-label="إيقاف التمرير التلقائي"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/14 hover:bg-white/24 text-[0.7rem] font-extrabold text-white transition-colors cursor-pointer"
+            >
+              <Pause className="w-3 h-3 fill-current" />
+              <span>إيقاف</span>
+            </button>
           </div>
         </div>
       )}
