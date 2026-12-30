@@ -13,12 +13,11 @@ import {
   LayoutGrid,
   X,
   Image as ImageIcon,
-  Loader2,
   Flame
 } from 'lucide-react';
 import type { WarshAyah, ReaderSettings, WarshReciter } from '../types/quran';
 import { WARSH_HIZBS, WARSH_SURAHS, THUMN_LABELS } from '../data/warshMeta';
-import { shareAyahAsImage } from '../utils/ayahShareCard';
+import { AyahImageModal } from './AyahImageModal';
 import {
   AyahRosette,
   SurahHeaderBanner,
@@ -30,6 +29,7 @@ import {
 interface MushafReaderProps {
   currentHizb: number;
   ayahs: WarshAyah[];
+  bySurah: Map<number, WarshAyah[]>;
   loading: boolean;
   error: string | null;
   settings: ReaderSettings;
@@ -63,6 +63,7 @@ interface MushafReaderProps {
 export const MushafReader: React.FC<MushafReaderProps> = ({
   currentHizb,
   ayahs,
+  bySurah,
   loading,
   error,
   settings,
@@ -98,8 +99,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   const [highlightedAyahId, setHighlightedAyahId] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [justSavedKind, setJustSavedKind] = useState<'challenge' | 'regular' | null>(null);
-  const [sharingImageId, setSharingImageId] = useState<number | null>(null);
-  const [sharedImageResult, setSharedImageResult] = useState<'shared' | 'downloaded' | null>(null);
+  const [imageModalAyah, setImageModalAyah] = useState<WarshAyah | null>(null);
   const [swipeFeedback, setSwipeFeedback] = useState<string | null>(null);
   const [showOnboardingHint, setShowOnboardingHint] = useState<boolean>(true);
   const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -279,7 +279,6 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     e.stopPropagation();
     setShowOnboardingHint(false);
     setSelectedThumn(ayah.ti);
-    setSharedImageResult(null);
     setJustSavedKind(null);
     setSelectedAyah((prev) => (prev?.id === ayah.id ? null : ayah));
   };
@@ -370,19 +369,9 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     }
   };
 
-  const handleShareAyahImage = async (ayah: WarshAyah) => {
-    if (sharingImageId !== null) return;
-    setSharingImageId(ayah.id);
-    setSharedImageResult(null);
-    try {
-      const outcome = await shareAyahAsImage(ayah);
-      setSharedImageResult(outcome);
-      window.setTimeout(() => setSharedImageResult(null), 2200);
-    } catch (err) {
-      console.error('Failed to generate ayah share card:', err);
-    } finally {
-      setSharingImageId(null);
-    }
+  const handleOpenImageModal = (ayah: WarshAyah) => {
+    setSelectedAyah(null);
+    setImageModalAyah(ayah);
   };
 
   const readingFontStyle = {
@@ -845,6 +834,15 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => handleOpenImageModal(ayah)}
+                                  className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--emerald-deep)] hover:text-[var(--gold-primary)] cursor-pointer"
+                                  aria-label={`تصميم صورة للآية ${ayah.a}`}
+                                  title="تصميم صورة لآية أو عدة آيات"
+                                >
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleCopyAyah(ayah)}
                                   className="p-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--emerald-deep)] cursor-pointer"
                                   aria-label={`نسخ الآية ${ayah.a}`}
@@ -1040,26 +1038,12 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                disabled={sharingImageId === selectedAyah.id}
-                onClick={() => handleShareAyahImage(selectedAyah)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--emerald-deep)] hover:text-[var(--gold-primary)] cursor-pointer disabled:opacity-60"
+                onClick={() => handleOpenImageModal(selectedAyah)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--emerald-deep)] hover:text-[var(--gold-primary)] cursor-pointer"
+                title="تصميم صورة لآية أو عدة آيات متتالية"
               >
-                {sharingImageId === selectedAyah.id ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>جارٍ التجهيز...</span>
-                  </>
-                ) : sharedImageResult ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{sharedImageResult === 'downloaded' ? 'حُفظت الصورة ✓' : 'تمت المشاركة ✓'}</span>
-                  </>
-                ) : (
-                  <>
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span>صورة</span>
-                  </>
-                )}
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>صورة</span>
               </button>
 
               <button
@@ -1091,6 +1075,14 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {imageModalAyah && (
+        <AyahImageModal
+          initialAyah={imageModalAyah}
+          surahAyahs={bySurah.get(imageModalAyah.s) ?? [imageModalAyah]}
+          onClose={() => setImageModalAyah(null)}
+        />
       )}
     </div>
   );

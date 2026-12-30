@@ -24,7 +24,13 @@ function wrapArabicLines(
   return lines;
 }
 
-function drawRubStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string) {
+function drawRubStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string
+) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.strokeStyle = color;
@@ -38,7 +44,56 @@ function drawRubStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
   ctx.restore();
 }
 
-export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'downloaded'> {
+function buildComposedAyahText(ayahs: WarshAyah[]): string {
+  if (ayahs.length === 1) {
+    return `﴿ ${ayahs[0].txt} ﴾`;
+  }
+  const body = ayahs
+    .map((a) => `${a.txt} (${toArabicDigits(a.a)})`)
+    .join(' ');
+  return `﴿ ${body} ﴾`;
+}
+
+export function buildAyahsReferenceLabel(ayahs: WarshAyah[]): {
+  surahName: string;
+  referenceText: string;
+  shareTitle: string;
+  fileName: string;
+} {
+  const first = ayahs[0];
+  const last = ayahs[ayahs.length - 1];
+  const surahName = WARSH_SURAHS[first.s - 1]?.nameAr ?? '';
+
+  if (ayahs.length === 1) {
+    const aNum = toArabicDigits(first.a);
+    return {
+      surahName,
+      referenceText: `سورة ${surahName} — آية ${aNum} • الحزب ${toArabicDigits(first.h)}`,
+      shareTitle: `سورة ${surahName} — آية ${aNum}`,
+      fileName: `mushaf-warsh-s${first.s}-a${first.a}.png`
+    };
+  }
+
+  const startNum = toArabicDigits(first.a);
+  const endNum = toArabicDigits(last.a);
+  const hizbLabel =
+    first.h === last.h
+      ? `الحزب ${toArabicDigits(first.h)}`
+      : `الحزب ${toArabicDigits(first.h)}-${toArabicDigits(last.h)}`;
+
+  return {
+    surahName,
+    referenceText: `سورة ${surahName} — الآيات ${startNum} - ${endNum} • ${hizbLabel}`,
+    shareTitle: `سورة ${surahName} — الآيات ${startNum} - ${endNum}`,
+    fileName: `mushaf-warsh-s${first.s}-a${first.a}-${last.a}.png`
+  };
+}
+
+export async function renderAyahsCardCanvas(ayahs: WarshAyah[]): Promise<HTMLCanvasElement> {
+  if (ayahs.length === 0) {
+    throw new Error('At least one ayah is required');
+  }
+
   if ('fonts' in document) {
     try {
       await document.fonts.ready;
@@ -47,25 +102,52 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
     }
   }
 
-  const surahName = WARSH_SURAHS[ayah.s - 1]?.nameAr ?? '';
-  const width = 1080;
-  const paddingX = 110;
-  const maxTextWidth = width - paddingX * 2;
+  const { referenceText } = buildAyahsReferenceLabel(ayahs);
+  const composedText = buildComposedAyahText(ayahs);
 
-  // Dynamic font size so short and long verses both look balanced and royal
-  const charCount = ayah.txt.length;
-  const fontSize = charCount > 320 ? 38 : charCount > 190 ? 46 : charCount > 90 ? 54 : 62;
-  const lineHeight = Math.round(fontSize * 1.95);
+  const width = 1080;
+  const paddingX = 106;
+  const maxTextWidth = width - paddingX * 2;
+  const maxHeight = 2280;
+  const chromeVerticalPadding = 490;
 
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d');
   if (!mCtx) throw new Error('Canvas 2D unavailable');
 
-  mCtx.font = `400 ${fontSize}px "KFGQPC Warsh", "Amiri", serif`;
-  const wrappedLines = wrapArabicLines(mCtx, `﴿ ${ayah.txt} ﴾`, maxTextWidth);
+  // Dynamic font size so 1 short verse or 10 verses both stay crisp and never overflow
+  const charCount = composedText.length;
+  let fontSize =
+    charCount > 1100
+      ? 30
+      : charCount > 750
+        ? 34
+        : charCount > 480
+          ? 38
+          : charCount > 280
+            ? 44
+            : charCount > 160
+              ? 50
+              : charCount > 85
+                ? 56
+                : 62;
 
-  const textBlockHeight = wrappedLines.length * lineHeight;
-  const height = Math.max(1080, Math.min(1800, textBlockHeight + 480));
+  let lineHeight = Math.round(fontSize * 1.92);
+  let wrappedLines: string[] = [];
+  let textBlockHeight = 0;
+
+  while (fontSize >= 24) {
+    lineHeight = Math.round(fontSize * 1.92);
+    mCtx.font = `400 ${fontSize}px "KFGQPC Warsh", "Amiri", serif`;
+    wrappedLines = wrapArabicLines(mCtx, composedText, maxTextWidth);
+    textBlockHeight = wrappedLines.length * lineHeight;
+    if (textBlockHeight + chromeVerticalPadding <= maxHeight || fontSize <= 24) {
+      break;
+    }
+    fontSize -= 2;
+  }
+
+  const height = Math.max(1080, Math.min(maxHeight, textBlockHeight + chromeVerticalPadding));
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -74,7 +156,14 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
   if (!ctx) throw new Error('Canvas 2D unavailable');
 
   // Royal Moroccan Emerald Gradient Background
-  const bg = ctx.createRadialGradient(width / 2, height * 0.42, 80, width / 2, height / 2, Math.max(width, height) * 0.72);
+  const bg = ctx.createRadialGradient(
+    width / 2,
+    height * 0.42,
+    80,
+    width / 2,
+    height / 2,
+    Math.max(width, height) * 0.72
+  );
   bg.addColorStop(0, '#125541');
   bg.addColorStop(0.6, '#0B3E2F');
   bg.addColorStop(1, '#06241B');
@@ -113,10 +202,15 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
   ctx.fillStyle = lineGrad;
   ctx.fillRect(width * 0.2, 214, width * 0.6, 2);
 
-  // Quranic Ayah Text in Warsh Calligraphy
+  // Quranic Ayah Text in Warsh Calligraphy (centered cleanly between header and footer)
+  const contentTop = 246;
+  const contentBottom = height - 216;
+  const availableHeight = contentBottom - contentTop;
+  const startY =
+    contentTop + Math.max(0, Math.round((availableHeight - textBlockHeight) / 2)) + Math.round(lineHeight / 2);
+
   ctx.fillStyle = '#FFF9EC';
   ctx.font = `400 ${fontSize}px "KFGQPC Warsh", "Amiri", serif`;
-  const startY = Math.round((height - textBlockHeight) / 2) + Math.round(lineHeight / 2) + 12;
   wrappedLines.forEach((line, idx) => {
     ctx.fillText(line, width / 2, startY + idx * lineHeight);
   });
@@ -127,17 +221,23 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
   ctx.fillRect(width * 0.22, footerLineY, width * 0.56, 2);
 
   ctx.fillStyle = '#F4D992';
-  ctx.font = '700 34px "Amiri", "Cairo", serif';
-  ctx.fillText(
-    `سورة ${surahName} — آية ${toArabicDigits(ayah.a)} • الحزب ${toArabicDigits(ayah.h)}`,
-    width / 2,
-    height - 134
-  );
+  ctx.font = '700 33px "Amiri", "Cairo", serif';
+  ctx.fillText(referenceText, width / 2, height - 134);
 
   ctx.fillStyle = 'rgba(230, 223, 206, 0.68)';
   ctx.font = '600 22px "Cairo", sans-serif';
   ctx.direction = 'ltr';
   ctx.fillText('quran-60hizb.cloud.run', width / 2, height - 86);
+
+  return canvas;
+}
+
+export async function shareAyahsAsImage(
+  ayahs: WarshAyah[],
+  mode: 'share' | 'download' = 'share'
+): Promise<'shared' | 'downloaded'> {
+  const canvas = await renderAyahsCardCanvas(ayahs);
+  const { shareTitle, fileName } = buildAyahsReferenceLabel(ayahs);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -146,11 +246,11 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
     );
   });
 
-  const fileName = `mushaf-warsh-s${ayah.s}-a${ayah.a}.png`;
   const file = new File([blob], fileName, { type: 'image/png' });
 
-  // Prefer native Web Share with file attachment (opens WhatsApp directly as an image on Android & iOS!)
+  // Prefer native Web Share with file attachment when mode === 'share'
   if (
+    mode === 'share' &&
     typeof navigator !== 'undefined' &&
     typeof navigator.share === 'function' &&
     typeof navigator.canShare === 'function' &&
@@ -159,8 +259,8 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
     try {
       await navigator.share({
         files: [file],
-        title: `سورة ${surahName} — آية ${toArabicDigits(ayah.a)}`,
-        text: `سورة ${surahName} (آية ${toArabicDigits(ayah.a)}) • https://quran-60hizb.cloud.run/mushaf`
+        title: shareTitle,
+        text: `${shareTitle} • https://quran-60hizb.cloud.run/mushaf`
       });
       return 'shared';
     } catch (err) {
@@ -171,7 +271,6 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
     }
   }
 
-  // Desktop / fallback: trigger clean PNG image download
   const objUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objUrl;
@@ -181,4 +280,8 @@ export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'dow
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
   return 'downloaded';
+}
+
+export async function shareAyahAsImage(ayah: WarshAyah): Promise<'shared' | 'downloaded'> {
+  return shareAyahsAsImage([ayah], 'share');
 }

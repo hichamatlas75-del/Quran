@@ -346,6 +346,7 @@ export function App() {
           <MushafReader
             currentHizb={currentHizb}
             ayahs={currentHizbAyahs}
+            bySurah={bySurah}
             loading={loading}
             error={error}
             settings={settings}
