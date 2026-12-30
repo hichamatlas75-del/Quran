@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { Search, X, BookOpen } from 'lucide-react';
 import type { WarshAyah } from '../types/quran';
 import { WARSH_SURAHS } from '../data/warshMeta';
+import { normalizeArabic } from '../utils/arabic';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
 
 interface SearchDialogProps {
@@ -33,10 +34,13 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
   }, [open]);
 
   const surahMatches = useMemo(() => {
-    const q = query.trim();
+    const q = normalizeArabic(query);
     if (!q) return [];
     return WARSH_SURAHS.filter(
-      (s) => s.nameAr.includes(q) || s.nameEn.toLowerCase().includes(q.toLowerCase()) || String(s.number) === q
+      (s) =>
+        normalizeArabic(s.nameAr).includes(q) ||
+        s.nameEn.toLowerCase().includes(q) ||
+        String(s.number) === q
     ).slice(0, 4);
   }, [query]);
 

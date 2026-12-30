@@ -13,7 +13,7 @@ import {
 import {
   auth,
   db,
-  handleFirestoreError,
+  logFirestoreError,
   OperationType,
   signInWithGoogle,
   signOutGoogle
@@ -190,7 +190,7 @@ export function useDailyChallenge() {
       // Write immediately to Firestore IndexedDB queue; resolves once server confirms on reconnect
       setDoc(doc(db, 'readingState', uid), payload).catch((err) => {
         setHasSyncError(true);
-        handleFirestoreError(err, OperationType.WRITE, path);
+        logFirestoreError(err, OperationType.WRITE, path);
       });
     },
     []
@@ -280,7 +280,7 @@ export function useDailyChallenge() {
         },
         (err) => {
           setHasSyncError(true);
-          handleFirestoreError(err, OperationType.GET, `readingState/${nextUser.uid}`);
+          logFirestoreError(err, OperationType.GET, `readingState/${nextUser.uid}`);
         }
       );
 
@@ -311,7 +311,7 @@ export function useDailyChallenge() {
         },
         (err) => {
           setHasSyncError(true);
-          handleFirestoreError(err, OperationType.LIST, 'bookmarks');
+          logFirestoreError(err, OperationType.LIST, 'bookmarks');
         }
       );
     });
@@ -429,7 +429,7 @@ export function useDailyChallenge() {
       if (exists) {
         deleteDoc(doc(db, 'bookmarks', docId)).catch((err) => {
           setHasSyncError(true);
-          handleFirestoreError(err, OperationType.DELETE, path);
+          logFirestoreError(err, OperationType.DELETE, path);
         });
       } else {
         setDoc(doc(db, 'bookmarks', docId), {
@@ -442,7 +442,7 @@ export function useDailyChallenge() {
           savedAt: new Date().toISOString()
         }).catch((err) => {
           setHasSyncError(true);
-          handleFirestoreError(err, OperationType.WRITE, path);
+          logFirestoreError(err, OperationType.WRITE, path);
         });
       }
     },
@@ -485,7 +485,7 @@ export function useDailyChallenge() {
         savedAt: nowIso
       }).catch((err) => {
         setHasSyncError(true);
-        handleFirestoreError(err, OperationType.WRITE, `bookmarks/${docId}`);
+        logFirestoreError(err, OperationType.WRITE, `bookmarks/${docId}`);
       });
     },
     [ensureSignedIn, persistReadingState]
@@ -493,9 +493,14 @@ export function useDailyChallenge() {
 
   const saveLastRead = useCallback(
     (hizb: number, ayahId?: number) => {
-      const nextLastRead = ayahId
-        ? { ...lastReadRef.current, hizb, ayahId }
-        : { ...lastReadRef.current, hizb };
+      const current = lastReadRef.current;
+      // Preserve an explicitly saved resume verse from another Hizb so browsing never corrupts موضع الحفظ
+      if (!ayahId && current.ayahId) {
+        return;
+      }
+      const nextLastRead: LastReadPosition = ayahId
+        ? { ...current, hizb, ayahId }
+        : { hizb };
       setLastRead(nextLastRead);
       if (auth.currentUser) {
         persistReadingState(
@@ -553,7 +558,14 @@ export function useDailyChallenge() {
     return 'synced';
   }, [user, isOnline, hasSyncError, hasPendingWrites, initialLoaded]);
 
-  const todayKey = getLocalDateKey();
+  const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const next = getLocalDateKey();
+      setTodayKey((prev) => (prev === next ? prev : next));
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const stats = useMemo(() => {
     const completedNumbers = Object.keys(challenge.completedHizbs)

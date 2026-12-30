@@ -1,24 +1,29 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { User } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, type Unsubscribe } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, logFirestoreError, OperationType } from '../firebase';
 import type { PrayerMethodId, SpiritualState } from '../types/quran';
 import { getLocalDateKey } from './useDailyChallenge';
 
-const DEFAULT_SPIRITUAL_STATE: SpiritualState = {
-  tasbihTotal: 0,
-  tasbihToday: 0,
-  tasbihTodayDate: getLocalDateKey(),
-  tasbihPhraseId: 'subhanallah',
-  tasbihTarget: 33,
-  tasbihCurrent: 0,
-  prayerCityName: 'الدار البيضاء',
-  prayerLat: 33.5731,
-  prayerLng: -7.5898,
-  prayerMethod: 'morocco',
-  adhkarDoneDate: getLocalDateKey(),
-  adhkarDoneIds: []
-};
+const GUEST_STORAGE_KEY = 'mushaf_spiritual_guest_v1';
+
+function buildDefaultSpiritualState(): SpiritualState {
+  const today = getLocalDateKey();
+  return {
+    tasbihTotal: 0,
+    tasbihToday: 0,
+    tasbihTodayDate: today,
+    tasbihPhraseId: 'subhanallah',
+    tasbihTarget: 33,
+    tasbihCurrent: 0,
+    prayerCityName: 'الدار البيضاء',
+    prayerLat: 33.5731,
+    prayerLng: -7.5898,
+    prayerMethod: 'morocco',
+    adhkarDoneDate: today,
+    adhkarDoneIds: []
+  };
+}
 
 const VALID_METHODS = new Set<PrayerMethodId>([
   'morocco',
@@ -29,9 +34,49 @@ const VALID_METHODS = new Set<PrayerMethodId>([
   'isna'
 ]);
 
+function loadGuestSpiritualState(): SpiritualState {
+  const fallback = buildDefaultSpiritualState();
+  try {
+    const raw = localStorage.getItem(GUEST_STORAGE_KEY);
+    if (!raw) return fallback;
+    const d = JSON.parse(raw) as Partial<SpiritualState>;
+    const today = getLocalDateKey();
+    const isSameTasbihDay = d.tasbihTodayDate === today;
+    const isSameAdhkarDay = d.adhkarDoneDate === today;
+    return {
+      tasbihTotal: typeof d.tasbihTotal === 'number' ? d.tasbihTotal : 0,
+      tasbihToday: isSameTasbihDay && typeof d.tasbihToday === 'number' ? d.tasbihToday : 0,
+      tasbihTodayDate: today,
+      tasbihPhraseId: typeof d.tasbihPhraseId === 'string' ? d.tasbihPhraseId : 'subhanallah',
+      tasbihTarget: typeof d.tasbihTarget === 'number' ? d.tasbihTarget : 33,
+      tasbihCurrent: typeof d.tasbihCurrent === 'number' ? d.tasbihCurrent : 0,
+      prayerCityName: typeof d.prayerCityName === 'string' ? d.prayerCityName : 'الدار البيضاء',
+      prayerLat: typeof d.prayerLat === 'number' ? d.prayerLat : 33.5731,
+      prayerLng: typeof d.prayerLng === 'number' ? d.prayerLng : -7.5898,
+      prayerMethod: d.prayerMethod && VALID_METHODS.has(d.prayerMethod) ? d.prayerMethod : 'morocco',
+      adhkarDoneDate: today,
+      adhkarDoneIds:
+        isSameAdhkarDay && Array.isArray(d.adhkarDoneIds)
+          ? d.adhkarDoneIds.filter((x): x is string => typeof x === 'string').slice(0, 40)
+          : []
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveGuestSpiritualState(next: SpiritualState) {
+  try {
+    localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota/private-mode storage errors
+  }
+}
+
 export function useSpiritualSync(user: User | null) {
-  const [state, setState] = useState<SpiritualState>(DEFAULT_SPIRITUAL_STATE);
+  const [state, setState] = useState<SpiritualState>(() => loadGuestSpiritualState());
   const [pendingSync, setPendingSync] = useState(false);
+  const [hasSyncError, setHasSyncError] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -45,6 +90,7 @@ export function useSpiritualSync(user: User | null) {
       ? next.prayerMethod
       : 'morocco';
 
+    setHasSyncError(false);
     const payload = {
       ownerId: uid,
       tasbihTotal: Math.max(0, Math.min(10000000, Math.round(next.tasbihTotal || 0))),
@@ -66,12 +112,14 @@ export function useSpiritualSync(user: User | null) {
 
     // Queues into IndexedDB immediately when offline and auto-flushes to Firestore upon reconnect!
     setDoc(doc(db, 'spiritualState', uid), payload).catch((err) => {
-      handleFirestoreError(err, OperationType.WRITE, path);
+      setHasSyncError(true);
+      logFirestoreError(err, OperationType.WRITE, path);
     });
   }, []);
 
   const scheduleCloudWrite = useCallback(
     (next: SpiritualState, immediate = false) => {
+      saveGuestSpiritualState(next);
       const uid = auth.currentUser?.uid;
       if (!uid) return;
       if (saveTimerRef.current) {
@@ -95,7 +143,8 @@ export function useSpiritualSync(user: User | null) {
 
     if (!user) {
       setPendingSync(false);
-      setState(DEFAULT_SPIRITUAL_STATE);
+      setHasSyncError(false);
+      setState(loadGuestSpiritualState());
       return;
     }
 
@@ -105,6 +154,7 @@ export function useSpiritualSync(user: User | null) {
       { includeMetadataChanges: true },
       (snap) => {
         setPendingSync(snap.metadata.hasPendingWrites);
+        setHasSyncError(false);
         const today = getLocalDateKey();
 
         if (snap.exists()) {
@@ -134,7 +184,8 @@ export function useSpiritualSync(user: User | null) {
         }
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, `spiritualState/${user.uid}`);
+        setHasSyncError(true);
+        logFirestoreError(err, OperationType.GET, `spiritualState/${user.uid}`);
       }
     );
 
@@ -244,6 +295,7 @@ export function useSpiritualSync(user: User | null) {
   return {
     spiritual: state,
     pendingSync,
+    hasSyncError,
     incrementTasbih,
     resetCurrentTasbih,
     selectTasbihPhrase,

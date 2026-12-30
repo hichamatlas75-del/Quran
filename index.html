@@ -31,9 +31,12 @@
     <script>
       try {
         var savedScheme = localStorage.getItem('color-scheme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var effective = savedScheme === 'light' || savedScheme === 'dark' ? savedScheme : (prefersDark ? 'dark' : 'light');
         if (savedScheme === 'light' || savedScheme === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = savedScheme;
         }
+        document.documentElement.classList.toggle('dark', effective === 'dark');
       } catch (e) {}
     </script>
     <meta name="theme-color" content="#0B3D2E" />

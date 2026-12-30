@@ -55,6 +55,15 @@ export default defineConfig({
   build: {
     target: 'esnext',
     outDir: 'dist',
-    sourcemap: false
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          adhan: ['adhan'],
+          icons: ['lucide-react']
+        }
+      }
+    }
   }
 });

@@ -20,7 +20,8 @@ import {
   WifiOff,
   RefreshCw,
   Clock,
-  Sparkles
+  Sparkles,
+  Download
 } from 'lucide-react';
 import type { AppTab, BookmarkItem, ReaderSettings, SyncStatus } from '../types/quran';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
@@ -44,6 +45,8 @@ interface HeaderProps {
   syncStatus: SyncStatus;
   onSignIn: () => void;
   onSignOut: () => void;
+  canInstallPwa?: boolean;
+  onInstallPwa?: () => void;
   immersiveMode?: boolean;
   visible?: boolean;
 }
@@ -65,6 +68,8 @@ export const Header: React.FC<HeaderProps> = ({
   syncStatus,
   onSignIn,
   onSignOut,
+  canInstallPwa = false,
+  onInstallPwa,
   immersiveMode = false,
   visible = true
 }) => {
@@ -253,6 +258,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => {
               setShowBookmarks((v) => !v);
               setShowSettings(false);
+              setShowAccount(false);
             }}
             aria-expanded={showBookmarks}
             aria-label="العلامات المرجعية المحفوظة"
@@ -276,6 +282,7 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => {
               setShowSettings((v) => !v);
               setShowBookmarks(false);
+              setShowAccount(false);
             }}
             aria-expanded={showSettings}
             aria-label="إعدادات القراءة والخط"
@@ -287,6 +294,20 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
+
+          {/* Discreet Native PWA Install Button (only visible when browser offers install) */}
+          {canInstallPwa && onInstallPwa && (
+            <button
+              type="button"
+              onClick={onInstallPwa}
+              className="p-1.5 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer inline-flex items-center gap-1"
+              aria-label="تثبيت التطبيق على جهازك"
+              title="تثبيت التطبيق على جهازك"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden xl:inline text-xs font-bold">تثبيت</span>
+            </button>
+          )}
 
           {/* Discreet WhatsApp Share Button (same palette) */}
           <a

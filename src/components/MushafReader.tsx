@@ -11,10 +11,13 @@ import {
   CheckCircle2,
   Sparkles,
   LayoutGrid,
-  X
+  X,
+  Image as ImageIcon,
+  Loader2
 } from 'lucide-react';
 import type { WarshAyah, ReaderSettings, WarshReciter } from '../types/quran';
 import { WARSH_HIZBS, WARSH_SURAHS, THUMN_LABELS } from '../data/warshMeta';
+import { shareAyahAsImage } from '../utils/ayahShareCard';
 import {
   AyahRosette,
   SurahHeaderBanner,
@@ -85,15 +88,25 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   const [selectedAyah, setSelectedAyah] = useState<WarshAyah | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [justSavedId, setJustSavedId] = useState<number | null>(null);
+  const [sharingImageId, setSharingImageId] = useState<number | null>(null);
+  const [sharedImageResult, setSharedImageResult] = useState<'shared' | 'downloaded' | null>(null);
+  const [swipeFeedback, setSwipeFeedback] = useState<string | null>(null);
   const [showOnboardingHint, setShowOnboardingHint] = useState<boolean>(true);
   const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
   const thumnRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const touchStartRef = useRef<{ x: number; y: number; ts: number } | null>(null);
 
   // Gentle 4-second auto-fading hint once per session so user immediately knows screen-tap reveals menus
   useEffect(() => {
     const timer = setTimeout(() => setShowOnboardingHint(false), 4000);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!swipeFeedback) return;
+    const t = window.setTimeout(() => setSwipeFeedback(null), 1500);
+    return () => window.clearTimeout(t);
+  }, [swipeFeedback]);
 
   // Reset selected thumn & verse popup when changing hizb
   useEffect(() => {
@@ -177,6 +190,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     e.stopPropagation();
     setShowOnboardingHint(false);
     setSelectedThumn(ayah.ti);
+    setSharedImageResult(null);
     setSelectedAyah((prev) => (prev?.id === ayah.id ? null : ayah));
   };
 
@@ -188,6 +202,43 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
       return;
     }
     onToggleChrome();
+  };
+
+  // Natural RTL Mushaf horizontal swipe to turn Hizbs (swipe right -> Next Hizb, swipe left -> Prev Hizb)
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY, ts: Date.now() };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const elapsed = Date.now() - start.ts;
+    if (elapsed > 650) return;
+
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+
+    // Require clear horizontal intent (prevents accidental triggers during vertical reading scroll)
+    if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+
+    if (dx > 0 && currentHizb < 60) {
+      const next = currentHizb + 1;
+      onChangeHizb(next);
+      setSwipeFeedback(`الحزب ${toArabicDigits(next)} ←`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (dx < 0 && currentHizb > 1) {
+      const prev = currentHizb - 1;
+      onChangeHizb(prev);
+      setSwipeFeedback(`→ الحزب ${toArabicDigits(prev)}`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleSaveForLater = (ayah: WarshAyah) => {
@@ -220,6 +271,21 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     }
   };
 
+  const handleShareAyahImage = async (ayah: WarshAyah) => {
+    if (sharingImageId !== null) return;
+    setSharingImageId(ayah.id);
+    setSharedImageResult(null);
+    try {
+      const outcome = await shareAyahAsImage(ayah);
+      setSharedImageResult(outcome);
+      window.setTimeout(() => setSharedImageResult(null), 2200);
+    } catch (err) {
+      console.error('Failed to generate ayah share card:', err);
+    } finally {
+      setSharingImageId(null);
+    }
+  };
+
   const readingFontStyle = {
     '--mushaf-fs': `${settings.fontSizeRem}rem`
   } as React.CSSProperties;
@@ -233,7 +299,20 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
           aria-live="polite"
         >
           <span className="px-3.5 py-1.5 rounded-full bg-[#0B4232]/90 text-[#FFF8EA] border border-[#D4A843]/70 text-[0.72rem] font-bold shadow-lg backdrop-blur-md">
-            المس الصفحة لإظهار القائمة • المس أي آية للتشغيل أو الحفظ
+            المس الصفحة لإظهار القائمة • اسحب يميناً أو يساراً لتغيير الحزب
+          </span>
+        </div>
+      )}
+
+      {/* Brief floating feedback pill on horizontal Hizb swipe */}
+      {swipeFeedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-14 inset-x-0 z-40 flex justify-center pointer-events-none"
+        >
+          <span className="px-4 py-1.5 rounded-full bg-[#0B4232]/95 text-[#F4D992] border border-[#D4A843]/80 text-sm font-extrabold shadow-xl backdrop-blur-md">
+            {swipeFeedback}
           </span>
         </div>
       )}
@@ -286,10 +365,11 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                       onJumpToResume();
                       onHideChrome();
                     }}
+                    aria-label={`العودة إلى موضع الحفظ (الحزب ${savedResumeHizb ?? currentHizb})`}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/14 hover:bg-white/22 border border-[#E7C26B]/45 text-[0.72rem] font-bold text-[#F4D992] cursor-pointer"
                   >
                     <BookmarkCheck className="w-3.5 h-3.5" />
-                    <span className="hidden xs:inline">
+                    <span className="hidden sm:inline">
                       موضع الحفظ{savedResumeHizb ? ` (${toArabicDigits(savedResumeHizb)})` : ''}
                     </span>
                   </button>
@@ -399,6 +479,8 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
       {/* PURE UNOBSTRUCTED MOROCCAN MUSHAF READING CANVAS */}
       <article
         onClick={handleSurfaceTap}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
         className="mushaf-page relative rounded-2xl sm:rounded-3xl px-3.5 py-4 sm:px-10 sm:py-9 md:px-14 md:py-11 overflow-hidden min-h-[calc(100svh-1.5rem)]"
       >
         {/* Subtle Moroccan Zellige Corner Ornaments */}
@@ -475,6 +557,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                               <span
                                 ref={(node) => {
                                   if (node) thumnRefs.current.set(ayah.ti, node);
+                                  else thumnRefs.current.delete(ayah.ti);
                                 }}
                                 className={`inline-flex items-center gap-1 align-middle me-1.5 px-2 py-0.5 rounded-lg text-[0.68rem] sm:text-[0.72rem] font-sans font-extrabold border select-none ${
                                   thumnInfo.isQuarter
@@ -490,6 +573,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                             <span
                               ref={(node) => {
                                 if (node) ayahRefs.current.set(ayah.id, node);
+                                else ayahRefs.current.delete(ayah.id);
                               }}
                               onClick={(e) => handleAyahTap(e, ayah)}
                               className={`ayah-inline ${
@@ -541,6 +625,9 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                               if (node) {
                                 ayahRefs.current.set(ayah.id, node);
                                 if (isThumnStart) thumnRefs.current.set(ayah.ti, node);
+                              } else {
+                                ayahRefs.current.delete(ayah.id);
+                                if (isThumnStart) thumnRefs.current.delete(ayah.ti);
                               }
                             }}
                             onClick={(e) => handleAyahTap(e, ayah)}
@@ -771,6 +858,30 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
             </button>
 
             <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={sharingImageId === selectedAyah.id}
+                onClick={() => handleShareAyahImage(selectedAyah)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--emerald-deep)] hover:text-[var(--gold-primary)] cursor-pointer disabled:opacity-60"
+              >
+                {sharingImageId === selectedAyah.id ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>جارٍ التجهيز...</span>
+                  </>
+                ) : sharedImageResult ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{sharedImageResult === 'downloaded' ? 'حُفظت الصورة ✓' : 'تمت المشاركة ✓'}</span>
+                  </>
+                ) : (
+                  <>
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>صورة</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={() => onToggleBookmark(selectedAyah)}

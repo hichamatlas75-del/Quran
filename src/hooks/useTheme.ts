@@ -16,11 +16,12 @@ function readStoredScheme(): StoredScheme {
   }
 }
 
-function applyMetaScheme(scheme: StoredScheme) {
+function applyMetaScheme(scheme: StoredScheme, resolved: 'light' | 'dark') {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (meta) {
     meta.content = scheme ?? 'light dark';
   }
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
 }
 
 export function useTheme() {
@@ -30,8 +31,8 @@ export function useTheme() {
   const resolvedTheme: 'light' | 'dark' = storedScheme ?? systemScheme;
 
   useEffect(() => {
-    applyMetaScheme(storedScheme);
-  }, [storedScheme]);
+    applyMetaScheme(storedScheme, resolvedTheme);
+  }, [storedScheme, resolvedTheme]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -66,7 +67,7 @@ export function useTheme() {
       // Still apply in-memory even if storage is blocked
     }
     setStoredScheme(nextStored);
-    applyMetaScheme(nextStored);
+    applyMetaScheme(nextStored, target);
   }, [storedScheme, systemScheme]);
 
   const setExplicitTheme = useCallback((mode: 'system' | 'light' | 'dark') => {
@@ -81,8 +82,8 @@ export function useTheme() {
       // Ignore storage failures
     }
     setStoredScheme(nextStored);
-    applyMetaScheme(nextStored);
-  }, []);
+    applyMetaScheme(nextStored, nextStored ?? systemScheme);
+  }, [systemScheme]);
 
   return {
     resolvedTheme,

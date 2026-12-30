@@ -3,6 +3,16 @@ import { convertAyahSpanTo } from 'quran-meta/warsh';
 import type { WarshAyah, WarshReciter } from '../types/quran';
 import { WARSH_RECITERS, buildSurahAudioUrl } from '../data/reciters';
 import { WARSH_SURAHS } from '../data/warshMeta';
+import {
+  checkHizbAudioCached,
+  downloadHizbAudioOffline,
+  getCachedTiming,
+  getSyncBlobUrl,
+  isOfflineAudioSupported,
+  removeHizbAudioOffline,
+  storeCachedTiming,
+  warmBlobUrlIfCached
+} from '../utils/offlineAudioCache';
 
 const RECITER_STORAGE_KEY = 'mushaf_warsh_reciter_v2';
 
@@ -34,10 +44,34 @@ function loadSavedReciter(): WarshReciter {
   return WARSH_RECITERS[0]; // Default: Sheikh Omar Al-Qazabri (Warsh, exact millisecond sync!)
 }
 
+function normalizeTimingItems(raw: unknown[]): RawTimingItem[] {
+  return raw
+    .map((item) => {
+      const rec = item as Record<string, unknown>;
+      return {
+        a: Number(rec.a ?? rec.ayah),
+        s: Number(rec.s ?? rec.start_time),
+        e: Number(rec.e ?? rec.end_time)
+      };
+    })
+    .filter((x) => Number.isFinite(x.a) && x.a >= 1 && Number.isFinite(x.s) && Number.isFinite(x.e))
+    .sort((x, y) => x.a - y.a);
+}
+
 async function fetchRawSurahTiming(readId: number, surah: number): Promise<RawTimingItem[]> {
   const key = `${readId}:${surah}`;
   const cached = clientTimingCache.get(key);
   if (cached) return cached;
+
+  // Check persistent offline Cache Storage first (works 100% in Airplane Mode!)
+  const offlineCached = await getCachedTiming(readId, surah);
+  if (offlineCached) {
+    const normalized = normalizeTimingItems(offlineCached);
+    if (normalized.length > 0) {
+      clientTimingCache.set(key, normalized);
+      return normalized;
+    }
+  }
 
   // Try fast local server cache first, then fallback directly to MP3Quran CORS API
   const urls = [
@@ -51,17 +85,11 @@ async function fetchRawSurahTiming(readId: number, surah: number): Promise<RawTi
       if (!res.ok) continue;
       const json = await res.json();
       if (!Array.isArray(json) || json.length === 0) continue;
-      const normalized: RawTimingItem[] = json
-        .map((item: Record<string, unknown>) => ({
-          a: Number(item.a ?? item.ayah),
-          s: Number(item.s ?? item.start_time),
-          e: Number(item.e ?? item.end_time)
-        }))
-        .filter((x) => Number.isFinite(x.a) && x.a >= 1 && Number.isFinite(x.s) && Number.isFinite(x.e))
-        .sort((x, y) => x.a - y.a);
+      const normalized = normalizeTimingItems(json);
 
       if (normalized.length > 0) {
         clientTimingCache.set(key, normalized);
+        storeCachedTiming(readId, surah, normalized).catch(() => {});
         return normalized;
       }
     } catch {
@@ -209,6 +237,10 @@ export function useAudioPlayer(
   const [audioError, setAudioError] = useState<string | null>(null);
   const [timingReady, setTimingReady] = useState(false);
   const [ayahProgress, setAyahProgress] = useState(0); // 0..1 within currently recited ayah
+  const [isHizbCached, setIsHizbCached] = useState(false);
+  const [downloadingAudio, setDownloadingAudio] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{ done: number; total: number } | null>(null);
+  const offlineAudioSupported = useMemo(() => isOfflineAudioSupported(), []);
 
   // Sync preferred reciter when updated from another device
   useEffect(() => {
@@ -230,6 +262,8 @@ export function useAudioPlayer(
   const currentTimingsRef = useRef<AyahTimingEntry[]>([]);
   const pendingSeekMsRef = useRef<number | null>(null);
   const hizbEndMsRef = useRef<number | null>(null);
+  const lastProgressValRef = useRef(0);
+  const lastProgressTsRef = useRef(0);
 
   hizbAyahsRef.current = hizbAyahs;
   bySurahRef.current = bySurah;
@@ -246,13 +280,34 @@ export function useAudioPlayer(
     }
   }, [currentHizb, hizbAyahs, isPlaying]);
 
-  // Pre-fetch millisecond timing JSON for all surahs in the current Hizb as soon as the Hizb opens!
+  // Pre-fetch millisecond timing JSON for ALL surahs in the current Hizb (in polite batches of 4, including Hizb 59–60)
+  // and warm offline Blob URLs + cache status for instant Airplane-Mode playback!
   useEffect(() => {
     if (hizbAyahs.length === 0) return;
+    let cancelled = false;
     const surahsInHizb = Array.from(new Set(hizbAyahs.map((a) => a.s)));
-    surahsInHizb.slice(0, 4).forEach((s) => {
-      fetchRawSurahTiming(reciter.timingReadId, s).catch(() => {});
+
+    checkHizbAudioCached(reciter, surahsInHizb).then((cached) => {
+      if (!cancelled) setIsHizbCached(cached);
     });
+
+    (async () => {
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < surahsInHizb.length; i += BATCH_SIZE) {
+        if (cancelled) return;
+        const batch = surahsInHizb.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (s) => {
+            await fetchRawSurahTiming(reciter.timingReadId, s).catch(() => {});
+            await warmBlobUrlIfCached(buildSurahAudioUrl(reciter, s)).catch(() => {});
+          })
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentHizb, hizbAyahs, reciter]);
 
   const loadSurahAndPlay = useCallback(
@@ -260,7 +315,8 @@ export function useAudioPlayer(
       const audio = audioRef.current;
       if (!audio) return;
 
-      const url = buildSurahAudioUrl(targetReciter, surahNumber);
+      const remoteUrl = buildSurahAudioUrl(targetReciter, surahNumber);
+      const url = getSyncBlobUrl(remoteUrl) ?? remoteUrl;
       const surahAyahs = bySurahRef.current.get(surahNumber) ?? [];
       const hizbList = hizbAyahsRef.current;
       const chosenAyah = targetAyah ?? hizbList.find((a) => a.s === surahNumber) ?? surahAyahs[0];
@@ -302,7 +358,7 @@ export function useAudioPlayer(
       // SYNCHRONOUS FAST-PATH (already pre-cached on Hizb load -> 0ms delay & 100% iOS gesture-safe!)
       if (cachedRaw) {
         const startMs = applyMappedTimings(cachedRaw);
-        if (audio.src === url && audio.readyState >= 1) {
+        if ((audio.src === url || audio.src === remoteUrl) && audio.readyState >= 1) {
           audio.currentTime = startMs / 1000;
           setCurrentTime(startMs / 1000);
           audio.playbackRate = playbackRateRef.current;
@@ -330,7 +386,7 @@ export function useAudioPlayer(
             console.error('Audio play error:', err);
             setIsPlaying(false);
             setIsBuffering(false);
-            setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو جرّب قارئاً آخر.');
+            setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو احفظ الحزب للاستماع أوفلاين.');
           });
         return;
       }
@@ -364,7 +420,7 @@ export function useAudioPlayer(
           console.error('Audio play error:', err);
           setIsPlaying(false);
           setIsBuffering(false);
-          setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو جرّب قارئاً آخر.');
+          setAudioError('تعذر تشغيل التلاوة الصوتية. تأكد من الاتصال بالإنترنت أو احفظ الحزب للاستماع أوفلاين.');
         });
     },
     []
@@ -401,7 +457,7 @@ export function useAudioPlayer(
     const handleError = () => {
       setIsBuffering(false);
       setIsPlaying(false);
-      setAudioError('تعذر تحميل الملف الصوتي حالياً. جرّب قارئاً آخر أو أعد المحاولة.');
+      setAudioError('تعذر تحميل الملف الصوتي حالياً. جرّب قارئاً آخر أو احفظ الحزب للاستماع أوفلاين.');
     };
 
     const handleEnded = () => {
@@ -441,7 +497,7 @@ export function useAudioPlayer(
     };
   }, [loadSurahAndPlay]);
 
-  // 60 FPS requestAnimationFrame loop for exact millisecond audio <-> text highlight synchronization!
+  // 60 FPS requestAnimationFrame loop for exact millisecond ayah highlight WITHOUT causing 60fps full-app React re-renders!
   useEffect(() => {
     if (!isPlaying) {
       if (rafRef.current !== null) {
@@ -451,7 +507,7 @@ export function useAudioPlayer(
       return;
     }
 
-    const tick = () => {
+    const tick = (nowTs: number) => {
       const audio = audioRef.current;
       const entries = currentTimingsRef.current;
 
@@ -480,10 +536,22 @@ export function useAudioPlayer(
           if (matched.ayahId !== activeAyahIdRef.current) {
             activeAyahIdRef.current = matched.ayahId;
             setActiveAyahId(matched.ayahId);
+            lastProgressValRef.current = 0;
+            lastProgressTsRef.current = nowTs;
+            setAyahProgress(0);
+          } else {
+            const span = Math.max(1, matched.endMs - matched.startMs);
+            const pct = Math.max(0, Math.min(1, (nowMs - matched.startMs) / span));
+            // Throttle React state updates (~5 FPS / >= 5% delta) so Mushaf does not re-render 60 times/sec!
+            if (
+              Math.abs(pct - lastProgressValRef.current) >= 0.05 &&
+              nowTs - lastProgressTsRef.current >= 180
+            ) {
+              lastProgressValRef.current = pct;
+              lastProgressTsRef.current = nowTs;
+              setAyahProgress(pct);
+            }
           }
-          const span = Math.max(1, matched.endMs - matched.startMs);
-          const pct = Math.max(0, Math.min(1, (nowMs - matched.startMs) / span));
-          setAyahProgress(pct);
         }
       }
 
@@ -539,8 +607,9 @@ export function useAudioPlayer(
     }
     const targetAyah = hizbAyahs.find((a) => a.id === activeAyahId) ?? hizbAyahs[0];
     const targetSurah = targetAyah?.s ?? activeSurahNumber;
-    const expectedUrl = buildSurahAudioUrl(reciter, targetSurah);
-    if (audio.src === expectedUrl && audio.currentTime > 0 && !audio.ended) {
+    const remoteUrl = buildSurahAudioUrl(reciter, targetSurah);
+    const localUrl = getSyncBlobUrl(remoteUrl);
+    if ((audio.src === remoteUrl || (localUrl && audio.src === localUrl)) && audio.currentTime > 0 && !audio.ended) {
       audio.play().catch(() => setIsPlaying(false));
       return;
     }
@@ -601,6 +670,32 @@ export function useAudioPlayer(
     }
   }, [playbackRate]);
 
+  const downloadCurrentHizbAudio = useCallback(async () => {
+    if (downloadingAudio || hizbAyahs.length === 0) return;
+    const surahsInHizb = Array.from(new Set(hizbAyahs.map((a) => a.s)));
+    setDownloadingAudio(true);
+    setAudioError(null);
+    setDownloadProgress({ done: 0, total: surahsInHizb.length });
+    try {
+      await downloadHizbAudioOffline(reciter, surahsInHizb, (done, total) => {
+        setDownloadProgress({ done, total });
+      });
+      setIsHizbCached(true);
+    } catch (err) {
+      console.error('Offline audio download failed:', err);
+      setAudioError('تعذر حفظ صوت الحزب بدون إنترنت. تأكد من الاتصال بالإنترنت ومساحة التخزين.');
+    } finally {
+      setDownloadingAudio(false);
+      setDownloadProgress(null);
+    }
+  }, [downloadingAudio, hizbAyahs, reciter]);
+
+  const clearCurrentHizbAudio = useCallback(async () => {
+    const surahsInHizb = Array.from(new Set(hizbAyahs.map((a) => a.s)));
+    await removeHizbAudioOffline(reciter, surahsInHizb);
+    setIsHizbCached(false);
+  }, [hizbAyahs, reciter]);
+
   const hizbAyahIndex = useMemo(() => {
     if (!activeAyahId) return 0;
     const idx = hizbAyahs.findIndex((a) => a.id === activeAyahId);
@@ -627,6 +722,12 @@ export function useAudioPlayer(
     repeatAyah,
     setRepeatAyah,
     audioError,
+    offlineAudioSupported,
+    isHizbCached,
+    downloadingAudio,
+    downloadProgress,
+    downloadCurrentHizbAudio,
+    clearCurrentHizbAudio,
     togglePlay,
     playFromAyah,
     playSurah,

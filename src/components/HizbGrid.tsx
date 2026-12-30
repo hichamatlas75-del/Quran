@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { CheckCircle2, Search, Sparkles, BookOpen } from 'lucide-react';
 import { WARSH_HIZBS, WARSH_SURAHS, THUMN_LABELS } from '../data/warshMeta';
 import type { DailyChallengeLog } from '../types/quran';
+import { normalizeArabic } from '../utils/arabic';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
 
 interface HizbGridProps {
@@ -24,17 +25,17 @@ export const HizbGrid: React.FC<HizbGridProps> = ({
   const [expandedHizb, setExpandedHizb] = useState<number | null>(null);
 
   const filteredHizbs = useMemo(() => {
+    const q = normalizeArabic(query);
     return WARSH_HIZBS.filter((h) => {
       const done = Boolean(completedHizbs[h.number]);
       if (filter === 'done' && !done) return false;
       if (filter === 'remaining' && done) return false;
-      if (!query.trim()) return true;
-      const q = query.trim();
+      if (!q) return true;
       if (String(h.number) === q || toArabicDigits(h.number) === q) return true;
       const surahMatch = h.surahs.some((s) =>
-        WARSH_SURAHS[s - 1]?.nameAr.includes(q)
+        normalizeArabic(WARSH_SURAHS[s - 1]?.nameAr ?? '').includes(q)
       );
-      return surahMatch || h.preview.includes(q);
+      return surahMatch || normalizeArabic(h.preview).includes(q);
     });
   }, [filter, query, completedHizbs]);
 

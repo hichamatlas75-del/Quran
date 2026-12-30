@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Coordinates,
   CalculationMethod,
@@ -37,6 +37,10 @@ interface PrayerTimesViewProps {
   onUpdateMethod: (method: PrayerMethodId) => void;
 }
 
+interface DeviceOrientationEventWithWebkit extends DeviceOrientationEvent {
+  webkitCompassHeading?: number;
+}
+
 function buildCalculationParams(method: PrayerMethodId): CalculationParameters {
   switch (method) {
     case 'morocco': {
@@ -64,12 +68,21 @@ function buildCalculationParams(method: PrayerMethodId): CalculationParameters {
   }
 }
 
-function formatClock(date: Date): string {
-  return new Intl.DateTimeFormat('fr-MA', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  }).format(date);
+function formatClock(date: Date, timeZone?: string): string {
+  try {
+    return new Intl.DateTimeFormat('fr-MA', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      ...(timeZone ? { timeZone } : {})
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('fr-MA', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(date);
+  }
 }
 
 function formatCountdown(ms: number): string {
@@ -92,6 +105,23 @@ function bearingDirectionAr(deg: number): string {
   return 'شمال غرب';
 }
 
+function getDateKeyForZone(date: Date, timeZone?: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      ...(timeZone ? { timeZone } : {})
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value ?? String(date.getFullYear());
+    const m = parts.find((p) => p.type === 'month')?.value ?? String(date.getMonth() + 1).padStart(2, '0');
+    const d = parts.find((p) => p.type === 'day')?.value ?? String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  } catch {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+}
+
 export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   cityName,
   lat,
@@ -100,25 +130,44 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   onUpdateLocation,
   onUpdateMethod
 }) => {
-  const [now, setNow] = useState<Date>(() => new Date());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [showCitySelector, setShowCitySelector] = useState(false);
 
-  // Live 1-second timer for next-prayer countdown
+  // Interactive real-time Qibla compass sensor state
+  const [compassActive, setCompassActive] = useState(false);
+  const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
+  const [compassNotice, setCompassNotice] = useState<string | null>(null);
+  const wasAlignedRef = useRef(false);
+
+  // Live 1-second timer for next-prayer countdown ONLY (lightweight!)
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
   }, []);
 
-  const computed = useMemo(() => {
+  // Match selected preset city to get its exact IANA timeZone (e.g. Asia/Riyadh, Europe/Paris, America/Toronto)
+  const matchedCity = useMemo(
+    () =>
+      MOROCCAN_AND_WORLD_CITIES.find(
+        (c) => Math.abs(c.lat - lat) < 0.08 && Math.abs(c.lng - lng) < 0.08
+      ) ?? null,
+    [lat, lng]
+  );
+  const activeTimeZone = matchedCity?.timeZone;
+  const dayKey = getDateKeyForZone(new Date(nowMs), activeTimeZone);
+
+  // Recompute astronomical prayer times & Qibla ONLY when date, coordinates, or method change (once per day!)
+  const dailySchedule = useMemo(() => {
+    const [y, m, d] = dayKey.split('-').map(Number);
+    const todayNoon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const tomorrowNoon = new Date(Date.UTC(y, m - 1, d + 1, 12, 0, 0));
+
     const coords = new Coordinates(lat, lng);
     const params = buildCalculationParams(method);
-    const todayTimes = new PrayerTimes(coords, now, params);
-
-    const tomorrowDate = new Date(now);
-    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-    const tomorrowTimes = new PrayerTimes(coords, tomorrowDate, params);
+    const todayTimes = new PrayerTimes(coords, todayNoon, params);
+    const tomorrowTimes = new PrayerTimes(coords, tomorrowNoon, params);
 
     const entries = [
       { id: 'fajr', nameAr: 'الفجر', time: todayTimes.fajr, icon: <Moon className="w-5 h-5" /> },
@@ -129,43 +178,147 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
       { id: 'isha', nameAr: 'العشاء', time: todayTimes.isha, icon: <Moon className="w-5 h-5" /> }
     ];
 
-    const obligatory = entries.filter((e) => !e.isOptional);
-    let nextEntry = obligatory.find((e) => e.time.getTime() > now.getTime());
-    if (!nextEntry) {
-      nextEntry = { id: 'fajr', nameAr: 'الفجر (غداً)', time: tomorrowTimes.fajr, icon: <Moon className="w-5 h-5" /> };
-    }
-
-    const remainingMs = Math.max(0, nextEntry.time.getTime() - now.getTime());
     const qiblaBearing = Math.round(Qibla(coords));
 
-    return {
-      entries,
-      nextEntry,
-      remainingMs,
-      qiblaBearing
-    };
-  }, [lat, lng, method, now]);
-
-  const hijriDateAr = useMemo(() => {
+    let hijriDateAr = '';
     try {
-      return new Intl.DateTimeFormat('ar-MA-u-ca-islamic-umalqura-nu-latn', {
+      hijriDateAr = new Intl.DateTimeFormat('ar-MA-u-ca-islamic-umalqura-nu-latn', {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
-        year: 'numeric'
-      }).format(now);
+        year: 'numeric',
+        ...(activeTimeZone ? { timeZone: activeTimeZone } : {})
+      }).format(todayNoon);
     } catch {
-      return '';
+      hijriDateAr = '';
     }
-  }, [now]);
 
-  const gregorianDateAr = useMemo(() => {
-    return new Intl.DateTimeFormat('ar-MA-u-nu-latn', {
+    const gregorianDateAr = new Intl.DateTimeFormat('ar-MA-u-nu-latn', {
       day: 'numeric',
       month: 'long',
-      year: 'numeric'
-    }).format(now);
-  }, [now]);
+      year: 'numeric',
+      ...(activeTimeZone ? { timeZone: activeTimeZone } : {})
+    }).format(todayNoon);
+
+    return {
+      entries,
+      tomorrowFajr: tomorrowTimes.fajr,
+      qiblaBearing,
+      hijriDateAr,
+      gregorianDateAr
+    };
+  }, [dayKey, lat, lng, method, activeTimeZone]);
+
+  // Fast O(1) next-prayer & remaining-ms derivation per second
+  const obligatory = dailySchedule.entries.filter((e) => !e.isOptional);
+  const nextEntry =
+    obligatory.find((e) => e.time.getTime() > nowMs) ?? {
+      id: 'fajr',
+      nameAr: 'الفجر (غداً)',
+      time: dailySchedule.tomorrowFajr,
+      icon: <Moon className="w-5 h-5" />
+    };
+  const remainingMs = Math.max(0, nextEntry.time.getTime() - nowMs);
+
+  // Real-time compass listener when enabled by user
+  useEffect(() => {
+    if (!compassActive) {
+      setDeviceHeading(null);
+      wasAlignedRef.current = false;
+      return;
+    }
+
+    let gotReading = false;
+    const onOrientation = (ev: DeviceOrientationEvent) => {
+      const webkitEv = ev as DeviceOrientationEventWithWebkit;
+      let heading: number | null = null;
+      if (typeof webkitEv.webkitCompassHeading === 'number' && Number.isFinite(webkitEv.webkitCompassHeading)) {
+        heading = webkitEv.webkitCompassHeading;
+      } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
+        heading = (360 - ev.alpha) % 360;
+      }
+      if (heading !== null) {
+        gotReading = true;
+        setCompassNotice(null);
+        setDeviceHeading(((heading % 360) + 360) % 360);
+      }
+    };
+
+    const win = window as Window & { ondeviceorientationabsolute?: unknown };
+    const eventName = 'ondeviceorientationabsolute' in win ? 'deviceorientationabsolute' : 'deviceorientation';
+    window.addEventListener(eventName, onOrientation as EventListener, true);
+    if (eventName === 'deviceorientationabsolute') {
+      window.addEventListener('deviceorientation', onOrientation as EventListener, true);
+    }
+
+    const fallbackTimer = window.setTimeout(() => {
+      if (!gotReading) {
+        setCompassNotice('هذا الجهاز لا يحتوي على مستشعر بوصلة حي — استعن بزاوية القبلة بالنسبة للشمال.');
+        setCompassActive(false);
+      }
+    }, 2600);
+
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      window.removeEventListener(eventName, onOrientation as EventListener, true);
+      window.removeEventListener('deviceorientation', onOrientation as EventListener, true);
+    };
+  }, [compassActive]);
+
+  // Compute live needle angle & alignment check (±6°)
+  const needleRotation =
+    compassActive && deviceHeading !== null
+      ? ((dailySchedule.qiblaBearing - deviceHeading) % 360 + 360) % 360
+      : dailySchedule.qiblaBearing;
+  const shortestAngleDiff =
+    compassActive && deviceHeading !== null
+      ? Math.min(needleRotation, 360 - needleRotation)
+      : 999;
+  const isAlignedToQibla = shortestAngleDiff <= 6;
+
+  useEffect(() => {
+    if (isAlignedToQibla && !wasAlignedRef.current) {
+      wasAlignedRef.current = true;
+      if ('vibrate' in navigator) {
+        try {
+          navigator.vibrate([20, 40, 20]);
+        } catch {
+          // Ignore
+        }
+      }
+    } else if (!isAlignedToQibla) {
+      wasAlignedRef.current = false;
+    }
+  }, [isAlignedToQibla]);
+
+  const handleToggleCompass = useCallback(async () => {
+    if (compassActive) {
+      setCompassActive(false);
+      setCompassNotice(null);
+      return;
+    }
+    setCompassNotice(null);
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      setCompassNotice('البوصلة الحية غير مدعومة في هذا المتصفح.');
+      return;
+    }
+    const DOE = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (typeof DOE.requestPermission === 'function') {
+      try {
+        const perm = await DOE.requestPermission();
+        if (perm !== 'granted') {
+          setCompassNotice('يرجى السماح بالوصول إلى مستشعر الاتجاه لتفعيل البوصلة الحية.');
+          return;
+        }
+      } catch {
+        setCompassNotice('تعذر تفعيل مستشعر البوصلة على هذا الجهاز.');
+        return;
+      }
+    }
+    setCompassActive(true);
+  }, [compassActive]);
 
   const handleDetectGPS = () => {
     if (!('geolocation' in navigator)) {
@@ -216,15 +369,15 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
                 <MapPin className="w-3.5 h-3.5" />
                 <span>{cityName}</span>
               </span>
-              {hijriDateAr && (
+              {dailySchedule.hijriDateAr && (
                 <span className="text-xs font-semibold text-[#E6DFCE]/90">
-                  {hijriDateAr} • {gregorianDateAr}
+                  {dailySchedule.hijriDateAr} • {dailySchedule.gregorianDateAr}
                 </span>
               )}
             </div>
 
             <h1 className="font-amiri text-3xl sm:text-4xl font-bold text-white">
-              الصلاة القادمة: {computed.nextEntry.nameAr}
+              الصلاة القادمة: {nextEntry.nameAr}
             </h1>
 
             <div className="flex flex-wrap items-baseline gap-3">
@@ -233,10 +386,10 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
                 dir="ltr"
                 className="font-mono text-2xl sm:text-3xl font-extrabold text-[#F4D992] tracking-wider tabular-nums"
               >
-                {formatCountdown(computed.remainingMs)}
+                {formatCountdown(remainingMs)}
               </span>
               <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-white/12 text-white">
-                الساعة {formatClock(computed.nextEntry.time)}
+                الساعة {formatClock(nextEntry.time, activeTimeZone)}
               </span>
             </div>
 
@@ -267,44 +420,98 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
             </div>
           </div>
 
-          {/* Ornamental Qibla Compass Card */}
-          <div className="flex flex-col items-center justify-center bg-black/22 rounded-3xl p-4 sm:p-5 border border-[#E7C26B]/40 min-w-[11rem]">
+          {/* Ornamental Live Interactive Qibla Compass Card */}
+          <div
+            className={`flex flex-col items-center justify-center rounded-3xl p-4 sm:p-5 border transition-colors min-w-[12.5rem] ${
+              isAlignedToQibla
+                ? 'bg-emerald-900/55 border-emerald-400 shadow-[0_0_25px_rgba(52,211,153,0.35)]'
+                : 'bg-black/22 border-[#E7C26B]/40'
+            }`}
+          >
             <div className="relative w-28 h-28 flex items-center justify-center">
               <svg viewBox="0 0 120 120" className="w-full h-full" aria-hidden="true">
-                <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(244,217,146,0.3)" strokeWidth="2" />
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="52"
+                  fill="none"
+                  stroke={isAlignedToQibla ? '#34D399' : 'rgba(244,217,146,0.35)'}
+                  strokeWidth={isAlignedToQibla ? '3' : '2'}
+                />
                 <circle cx="60" cy="60" r="44" fill="none" stroke="rgba(244,217,146,0.18)" strokeWidth="1" strokeDasharray="3 4" />
-                <text x="60" y="18" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ش</text>
-                <text x="104" y="63" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ق</text>
-                <text x="60" y="109" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ج</text>
-                <text x="16" y="63" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">غ</text>
-                <g transform={`rotate(${computed.qiblaBearing} 60 60)`}>
-                  <polygon points="60,20 66,60 60,54 54,60" fill="#E5BC5B" />
+                <g
+                  transform={
+                    compassActive && deviceHeading !== null
+                      ? `rotate(${-deviceHeading} 60 60)`
+                      : undefined
+                  }
+                >
+                  <text x="60" y="18" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ش</text>
+                  <text x="104" y="63" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ق</text>
+                  <text x="60" y="109" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">ج</text>
+                  <text x="16" y="63" textAnchor="middle" fill="#F4D992" fontSize="9" fontWeight="700">غ</text>
+                </g>
+                <g
+                  transform={`rotate(${needleRotation} 60 60)`}
+                  style={{ transition: 'transform 120ms linear' }}
+                >
+                  <polygon
+                    points="60,18 66,60 60,54 54,60"
+                    fill={isAlignedToQibla ? '#34D399' : '#E5BC5B'}
+                  />
                   <polygon points="60,96 65,60 60,65 55,60" fill="rgba(255,255,255,0.3)" />
-                  <circle cx="60" cy="60" r="5" fill="#0B4232" stroke="#E5BC5B" strokeWidth="2" />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="5"
+                    fill="#0B4232"
+                    stroke={isAlignedToQibla ? '#34D399' : '#E5BC5B'}
+                    strokeWidth="2"
+                  />
                 </g>
               </svg>
             </div>
-            <div className="text-center mt-1">
-              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#F4D992]">
+
+            <div className="text-center mt-1 space-y-1.5">
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-extrabold ${
+                  isAlignedToQibla ? 'text-emerald-300' : 'text-[#F4D992]'
+                }`}
+              >
                 <Compass className="w-3.5 h-3.5" />
-                اتجاه القبلة: {computed.qiblaBearing}°
+                {isAlignedToQibla
+                  ? 'القبلة أمامك مباشرة ✓'
+                  : `اتجاه القبلة: ${dailySchedule.qiblaBearing}°`}
               </span>
               <span className="block text-[0.7rem] text-[#E6DFCE]/85">
-                {bearingDirectionAr(computed.qiblaBearing)} نحو الكعبة
+                {bearingDirectionAr(dailySchedule.qiblaBearing)} نحو الكعبة
               </span>
+              <button
+                type="button"
+                onClick={handleToggleCompass}
+                aria-pressed={compassActive}
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[0.7rem] font-extrabold border transition-colors cursor-pointer ${
+                  compassActive
+                    ? 'bg-emerald-400/20 border-emerald-300/60 text-emerald-100'
+                    : 'bg-white/10 hover:bg-white/20 border-[#E7C26B]/45 text-[#F4D992]'
+                }`}
+              >
+                <Compass className="w-3 h-3" />
+                <span>{compassActive ? 'البوصلة الحية مفعّلة' : 'تفعيل البوصلة الحية'}</span>
+              </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Geolocation Error Banner */}
-      {geoError && (
+      {/* Geolocation or Compass Notice Banner */}
+      {(geoError || compassNotice) && (
         <div
           role="alert"
           className="rounded-2xl bg-amber-500/15 border border-amber-500/50 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{geoError}</span>
+          <span>{geoError || compassNotice}</span>
         </div>
       )}
 
@@ -378,9 +585,9 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
 
       {/* 6 Daily Prayer Times Ornamental Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {computed.entries.map((entry) => {
-          const isNext = computed.nextEntry.id === entry.id && !entry.isOptional;
-          const isPassed = entry.time.getTime() <= now.getTime();
+        {dailySchedule.entries.map((entry) => {
+          const isNext = nextEntry.id === entry.id && !entry.isOptional;
+          const isPassed = entry.time.getTime() <= nowMs;
 
           return (
             <div
@@ -420,7 +627,7 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
                   isNext ? 'text-[#F4D992]' : 'text-[var(--emerald-deep)]'
                 }`}
               >
-                {formatClock(entry.time)}
+                {formatClock(entry.time, activeTimeZone)}
               </span>
             </div>
           );

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import type { AppTab, SyncStatus } from './types/quran';
 import { useTheme } from './hooks/useTheme';
@@ -6,19 +6,54 @@ import { useWarshData } from './hooks/useWarshData';
 import { useDailyChallenge } from './hooks/useDailyChallenge';
 import { useSpiritualSync } from './hooks/useSpiritualSync';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
+import { usePwaInstall } from './hooks/usePwaInstall';
 import { Header } from './components/Header';
 import { MushafReader } from './components/MushafReader';
-import { HizbGrid } from './components/HizbGrid';
-import { SurahIndex } from './components/SurahIndex';
-import { DailyChallengeView } from './components/DailyChallengeView';
-import { PrayerTimesView } from './components/PrayerTimesView';
-import { AdhkarTasbihView } from './components/AdhkarTasbihView';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
-import { SearchDialog } from './components/SearchDialog';
-import { toArabicDigits } from './components/Ornaments';
+import { RubStarIcon, toArabicDigits } from './components/Ornaments';
+
+// Code-split secondary views so initial Mushaf load stays fast on mobile 4G
+const HizbGrid = lazy(() =>
+  import('./components/HizbGrid').then((m) => ({ default: m.HizbGrid }))
+);
+const SurahIndex = lazy(() =>
+  import('./components/SurahIndex').then((m) => ({ default: m.SurahIndex }))
+);
+const DailyChallengeView = lazy(() =>
+  import('./components/DailyChallengeView').then((m) => ({ default: m.DailyChallengeView }))
+);
+const PrayerTimesView = lazy(() =>
+  import('./components/PrayerTimesView').then((m) => ({ default: m.PrayerTimesView }))
+);
+const AdhkarTasbihView = lazy(() =>
+  import('./components/AdhkarTasbihView').then((m) => ({ default: m.AdhkarTasbihView }))
+);
+const SearchDialog = lazy(() =>
+  import('./components/SearchDialog').then((m) => ({ default: m.SearchDialog }))
+);
+
+const CURRENT_HIZB_STORAGE_KEY = 'mushaf_current_hizb_v1';
+
+function loadInitialHizb(): number {
+  try {
+    const raw = Number(localStorage.getItem(CURRENT_HIZB_STORAGE_KEY));
+    if (Number.isInteger(raw) && raw >= 1 && raw <= 60) return raw;
+  } catch {
+    // Ignore storage errors
+  }
+  return 1;
+}
+
+const TabLoadingFallback: React.FC = () => (
+  <div className="py-20 text-center space-y-2.5">
+    <RubStarIcon className="w-10 h-10 mx-auto text-[var(--gold-primary)] animate-spin" />
+    <p className="font-amiri text-lg text-[var(--emerald-deep)]">جارٍ التحميل...</p>
+  </div>
+);
 
 export function App() {
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { canInstall, promptInstall } = usePwaInstall();
   const { byHizb, bySurah, byId, loading, error, searchAyahs } = useWarshData();
   const {
     user,
@@ -48,6 +83,7 @@ export function App() {
   const {
     spiritual,
     pendingSync: spiritualPending,
+    hasSyncError: spiritualSyncError,
     incrementTasbih,
     resetCurrentTasbih,
     selectTasbihPhrase,
@@ -60,7 +96,7 @@ export function App() {
 
   const combinedSyncStatus: SyncStatus = useMemo(() => {
     if (!user) return isOnline ? 'idle' : 'offline';
-    if (syncStatus === 'error') return 'error';
+    if (syncStatus === 'error' || spiritualSyncError) return 'error';
     if (!isOnline) {
       return hasPendingWrites || spiritualPending ? 'pending' : 'offline';
     }
@@ -68,7 +104,7 @@ export function App() {
       return 'syncing';
     }
     return 'synced';
-  }, [user, isOnline, syncStatus, hasPendingWrites, spiritualPending]);
+  }, [user, isOnline, syncStatus, spiritualSyncError, hasPendingWrites, spiritualPending]);
 
   const [reconnectedToast, setReconnectedToast] = useState(false);
   const wasOfflineRef = useRef(false);
@@ -98,7 +134,7 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('reader');
   const [chromeVisible, setChromeVisible] = useState(false);
-  const [currentHizb, setCurrentHizb] = useState<number>(1);
+  const [currentHizb, setCurrentHizb] = useState<number>(() => loadInitialHizb());
   const [targetAyahId, setTargetAyahId] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const lastAppliedCloudResumeRef = useRef<string>('');
@@ -112,6 +148,11 @@ export function App() {
     lastAppliedCloudResumeRef.current = lastRead.savedAt;
     if (lastRead.hizb >= 1 && lastRead.hizb <= 60) {
       setCurrentHizb(lastRead.hizb);
+      try {
+        localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(lastRead.hizb));
+      } catch {
+        // Ignore
+      }
     }
     if (lastRead.ayahId) {
       setTargetAyahId(lastRead.ayahId);
@@ -122,6 +163,11 @@ export function App() {
     (hizb: number) => {
       const clamped = Math.max(1, Math.min(60, hizb));
       setCurrentHizb(clamped);
+      try {
+        localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(clamped));
+      } catch {
+        // Ignore
+      }
       saveLastRead(clamped);
     },
     [saveLastRead]
@@ -182,12 +228,11 @@ export function App() {
     handleJumpToHizbOrAyah(lastRead.hizb, lastRead.ayahId);
   }, [lastRead.hizb, lastRead.ayahId, handleJumpToHizbOrAyah]);
 
+  // Trigger audio.playSurah SYNCHRONOUSLY inside user click gesture (fixes iOS Safari NotAllowedError!)
   const handlePlaySurahFromIndex = useCallback(
     (surahNumber: number, hizb: number, startAyahId: number) => {
+      audio.playSurah(surahNumber);
       handleJumpToHizbOrAyah(hizb, startAyahId);
-      setTimeout(() => {
-        audio.playSurah(surahNumber);
-      }, 60);
     },
     [handleJumpToHizbOrAyah, audio]
   );
@@ -216,6 +261,8 @@ export function App() {
         syncStatus={combinedSyncStatus}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
+        canInstallPwa={canInstall}
+        onInstallPwa={promptInstall}
         immersiveMode={isReaderTab}
         visible={showFloatingChrome}
       />
@@ -300,61 +347,63 @@ export function App() {
           />
         )}
 
-        {activeTab === 'hizbs' && (
-          <HizbGrid
-            currentHizb={currentHizb}
-            completedHizbs={challenge.completedHizbs}
-            suggestedHizb={stats.suggestedHizb}
-            onSelectHizb={handleJumpToHizbOrAyah}
-            onToggleHizbComplete={toggleHizbComplete}
-          />
-        )}
+        <Suspense fallback={<TabLoadingFallback />}>
+          {activeTab === 'hizbs' && (
+            <HizbGrid
+              currentHizb={currentHizb}
+              completedHizbs={challenge.completedHizbs}
+              suggestedHizb={stats.suggestedHizb}
+              onSelectHizb={handleJumpToHizbOrAyah}
+              onToggleHizbComplete={toggleHizbComplete}
+            />
+          )}
 
-        {activeTab === 'surahs' && (
-          <SurahIndex
-            onOpenSurah={handleJumpToHizbOrAyah}
-            onPlaySurah={handlePlaySurahFromIndex}
-          />
-        )}
+          {activeTab === 'surahs' && (
+            <SurahIndex
+              onOpenSurah={handleJumpToHizbOrAyah}
+              onPlaySurah={handlePlaySurahFromIndex}
+            />
+          )}
 
-        {activeTab === 'challenge' && (
-          <DailyChallengeView
-            completedHizbs={challenge.completedHizbs}
-            stats={stats}
-            user={user}
-            syncStatus={combinedSyncStatus}
-            onSignIn={handleSignIn}
-            onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
-            onToggleHizbComplete={toggleHizbComplete}
-            onStartNewKhatma={startNewKhatma}
-          />
-        )}
+          {activeTab === 'challenge' && (
+            <DailyChallengeView
+              completedHizbs={challenge.completedHizbs}
+              stats={stats}
+              user={user}
+              syncStatus={combinedSyncStatus}
+              onSignIn={handleSignIn}
+              onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
+              onToggleHizbComplete={toggleHizbComplete}
+              onStartNewKhatma={startNewKhatma}
+            />
+          )}
 
-        {activeTab === 'prayer' && (
-          <PrayerTimesView
-            cityName={spiritual.prayerCityName}
-            lat={spiritual.prayerLat}
-            lng={spiritual.prayerLng}
-            method={spiritual.prayerMethod}
-            onUpdateLocation={updatePrayerLocation}
-            onUpdateMethod={updatePrayerMethod}
-          />
-        )}
+          {activeTab === 'prayer' && (
+            <PrayerTimesView
+              cityName={spiritual.prayerCityName}
+              lat={spiritual.prayerLat}
+              lng={spiritual.prayerLng}
+              method={spiritual.prayerMethod}
+              onUpdateLocation={updatePrayerLocation}
+              onUpdateMethod={updatePrayerMethod}
+            />
+          )}
 
-        {activeTab === 'adhkar' && (
-          <AdhkarTasbihView
-            spiritual={spiritual}
-            user={user}
-            syncStatus={combinedSyncStatus}
-            onSignIn={handleSignIn}
-            onIncrementTasbih={incrementTasbih}
-            onResetCurrentTasbih={resetCurrentTasbih}
-            onSelectTasbihPhrase={selectTasbihPhrase}
-            onSetTasbihTarget={setTasbihTarget}
-            onMarkDhikrDone={markDhikrDone}
-            onResetAdhkarDay={resetAdhkarDay}
-          />
-        )}
+          {activeTab === 'adhkar' && (
+            <AdhkarTasbihView
+              spiritual={spiritual}
+              user={user}
+              syncStatus={combinedSyncStatus}
+              onSignIn={handleSignIn}
+              onIncrementTasbih={incrementTasbih}
+              onResetCurrentTasbih={resetCurrentTasbih}
+              onSelectTasbihPhrase={selectTasbihPhrase}
+              onSetTasbihTarget={setTasbihTarget}
+              onMarkDhikrDone={markDhikrDone}
+              onResetAdhkarDay={resetAdhkarDay}
+            />
+          )}
+        </Suspense>
       </main>
 
       <AudioPlayerBar
@@ -376,6 +425,12 @@ export function App() {
         playbackRate={audio.playbackRate}
         repeatAyah={audio.repeatAyah}
         audioError={audio.audioError}
+        offlineAudioSupported={audio.offlineAudioSupported}
+        isHizbCached={audio.isHizbCached}
+        downloadingAudio={audio.downloadingAudio}
+        downloadProgress={audio.downloadProgress}
+        onDownloadHizbAudio={audio.downloadCurrentHizbAudio}
+        onClearHizbAudio={audio.clearCurrentHizbAudio}
         settings={settings}
         onUpdateSettings={updateSettings}
         onTogglePlay={audio.togglePlay}
@@ -386,12 +441,16 @@ export function App() {
         onToggleRepeat={() => audio.setRepeatAyah((r) => !r)}
       />
 
-      <SearchDialog
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        searchAyahs={searchAyahs}
-        onSelectAyah={handleJumpToHizbOrAyah}
-      />
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <SearchDialog
+            open={searchOpen}
+            onClose={() => setSearchOpen(false)}
+            searchAyahs={searchAyahs}
+            onSelectAyah={handleJumpToHizbOrAyah}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

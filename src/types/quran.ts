@@ -42,6 +42,7 @@ export interface CityPreset {
   lat: number;
   lng: number;
   method: PrayerMethodId;
+  timeZone?: string;
 }
 
 export type DhikrCategory = 'sabah' | 'masa' | 'after_prayer' | 'sleep' | 'quran_dua';

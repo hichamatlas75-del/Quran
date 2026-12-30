@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import type { WarshAyah } from '../types/quran';
-
-function normalizeArabicQuery(input: string): string {
-  return input
-    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+import { normalizeArabic } from '../utils/arabic';
 
 export function useWarshData() {
   const [ayahs, setAyahs] = useState<WarshAyah[]>([]);
@@ -75,7 +66,7 @@ export function useWarshData() {
 
   const searchAyahs = useCallback(
     (query: string, limit = 40): WarshAyah[] => {
-      const norm = normalizeArabicQuery(query);
+      const norm = normalizeArabic(query);
       if (norm.length < 2) return [];
       const results: WarshAyah[] = [];
       for (let i = 0; i < ayahs.length; i++) {

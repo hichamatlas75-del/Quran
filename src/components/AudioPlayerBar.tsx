@@ -11,7 +11,10 @@ import {
   ChevronUp,
   X,
   Radio,
-  Headphones
+  Headphones,
+  Download,
+  Trash2,
+  CheckCircle2
 } from 'lucide-react';
 import type { ReaderSettings, WarshAyah, WarshReciter } from '../types/quran';
 import { WARSH_RECITERS } from '../data/reciters';
@@ -37,6 +40,12 @@ interface AudioPlayerBarProps {
   playbackRate: number;
   repeatAyah: boolean;
   audioError: string | null;
+  offlineAudioSupported: boolean;
+  isHizbCached: boolean;
+  downloadingAudio: boolean;
+  downloadProgress: { done: number; total: number } | null;
+  onDownloadHizbAudio: () => void;
+  onClearHizbAudio: () => void;
   settings: ReaderSettings;
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
   onTogglePlay: () => void;
@@ -72,6 +81,12 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   playbackRate,
   repeatAyah,
   audioError,
+  offlineAudioSupported,
+  isHizbCached,
+  downloadingAudio,
+  downloadProgress,
+  onDownloadHizbAudio,
+  onClearHizbAudio,
   settings,
   onUpdateSettings,
   onTogglePlay,
@@ -267,7 +282,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </div>
             )}
 
-            <div className="mb-4">
+            <div className="mb-3">
               <label htmlFor="drawer-reciter-select" className="block text-xs font-bold text-[#F4D992] mb-1.5">
                 اختر القارئ (تزامن دقيق بالملي ثانية):
               </label>
@@ -296,6 +311,50 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 </optgroup>
               </select>
             </div>
+
+            {/* Offline Audio Download Control for Current Hizb */}
+            {offlineAudioSupported && (
+              <div className="mb-3.5 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/8 border border-[#E7C26B]/30">
+                {isHizbCached ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-200">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>صوت الحزب {toArabicDigits(currentHizb)} محفوظ بدون إنترنت ✓</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onClearHizbAudio}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-red-500/30 text-[0.7rem] font-bold text-[#FFF9EC] cursor-pointer shrink-0"
+                      aria-label={`حذف الصوت المحفوظ للحزب ${currentHizb}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[0.72rem] text-[#E6DFCE]/90 truncate">
+                      {downloadingAudio && downloadProgress
+                        ? `جارٍ حفظ الحزب ${toArabicDigits(currentHizb)} (${toArabicDigits(downloadProgress.done)}/${toArabicDigits(downloadProgress.total)})...`
+                        : `الاستماع للحزب ${toArabicDigits(currentHizb)} بدون إنترنت`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={downloadingAudio}
+                      onClick={onDownloadHizbAudio}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A843] hover:bg-[#E7BE5F] text-[#07291F] text-xs font-extrabold cursor-pointer shrink-0 disabled:opacity-60"
+                    >
+                      {downloadingAudio ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>{downloadingAudio ? 'جارٍ الحفظ...' : 'حفظ للاستماع أوفلاين'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="mb-4 space-y-1">
               <div className="flex items-center gap-2.5" dir="ltr">
