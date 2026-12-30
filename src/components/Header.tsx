@@ -16,10 +16,13 @@ import {
   LogIn,
   LogOut,
   Cloud,
+  CloudOff,
+  WifiOff,
+  RefreshCw,
   Clock,
   Sparkles
 } from 'lucide-react';
-import type { AppTab, BookmarkItem, ReaderSettings } from '../types/quran';
+import type { AppTab, BookmarkItem, ReaderSettings, SyncStatus } from '../types/quran';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
 import { WARSH_SURAHS } from '../data/warshMeta';
 
@@ -38,7 +41,7 @@ interface HeaderProps {
   bookmarks: BookmarkItem[];
   onJumpToAyah: (hizb: number, ayahId: number) => void;
   user: User | null;
-  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  syncStatus: SyncStatus;
   onSignIn: () => void;
   onSignOut: () => void;
   immersiveMode?: boolean;
@@ -299,12 +302,26 @@ export const Header: React.FC<HeaderProps> = ({
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   syncStatus === 'syncing'
-                    ? 'bg-amber-400 animate-pulse'
-                    : syncStatus === 'error'
-                      ? 'bg-red-500'
-                      : 'bg-emerald-500'
+                    ? 'bg-sky-400 animate-pulse'
+                    : syncStatus === 'pending'
+                      ? 'bg-amber-400'
+                      : syncStatus === 'offline'
+                        ? 'bg-slate-400'
+                        : syncStatus === 'error'
+                          ? 'bg-red-500'
+                          : 'bg-emerald-500'
                 }`}
-                title={syncStatus === 'synced' ? 'متزامن' : 'جارٍ المزامنة'}
+                title={
+                  syncStatus === 'syncing'
+                    ? 'جارٍ مزامنة التغييرات...'
+                    : syncStatus === 'pending'
+                      ? 'محفوظ محلياً بدون إنترنت — ستتم المزامنة تلقائياً فور عودة الاتصال'
+                      : syncStatus === 'offline'
+                        ? 'وضع عدم الاتصال (البيانات محفوظة على جهازك)'
+                        : syncStatus === 'error'
+                          ? 'تعذرت المزامنة مؤقتاً'
+                          : 'متزامن ✓'
+                }
               />
             </button>
           ) : (
@@ -312,10 +329,20 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onSignIn}
               className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] text-xs font-bold shadow-sm transition-colors cursor-pointer"
-              aria-label="تسجيل الدخول بحساب Google للمزامنة"
+              aria-label={
+                syncStatus === 'offline'
+                  ? 'وضع عدم الاتصال — تسجيل الدخول بـ Google متاح عند عودة الإنترنت'
+                  : 'تسجيل الدخول بحساب Google للمزامنة'
+              }
             >
-              <LogIn className="w-3.5 h-3.5 text-[#F4D992]" />
-              <span className="hidden sm:inline">دخول Google</span>
+              {syncStatus === 'offline' ? (
+                <WifiOff className="w-3.5 h-3.5 text-amber-300" />
+              ) : (
+                <LogIn className="w-3.5 h-3.5 text-[#F4D992]" />
+              )}
+              <span className="hidden sm:inline">
+                {syncStatus === 'offline' ? 'بدون إنترنت' : 'دخول Google'}
+              </span>
             </button>
           )}
 
@@ -345,12 +372,36 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--emerald-deep)] bg-[var(--emerald-soft)]/70 rounded-xl px-3 py-2">
-                <Cloud className="w-4 h-4 shrink-0" />
+              <div
+                className={`flex items-center gap-2 text-xs font-bold rounded-xl px-3 py-2 ${
+                  syncStatus === 'pending' || syncStatus === 'offline'
+                    ? 'bg-[var(--gold-soft)] text-[var(--gold-primary)]'
+                    : syncStatus === 'error'
+                      ? 'bg-red-500/15 text-red-700 dark:text-red-300'
+                      : 'bg-[var(--emerald-soft)]/70 text-[var(--emerald-deep)]'
+                }`}
+              >
+                {syncStatus === 'pending' ? (
+                  <CloudOff className="w-4 h-4 shrink-0" />
+                ) : syncStatus === 'offline' ? (
+                  <WifiOff className="w-4 h-4 shrink-0" />
+                ) : syncStatus === 'syncing' ? (
+                  <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+                ) : syncStatus === 'error' ? (
+                  <CloudOff className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Cloud className="w-4 h-4 shrink-0" />
+                )}
                 <span>
                   {syncStatus === 'syncing'
-                    ? 'جارٍ مزامنة بياناتك...'
-                    : 'المزامنة مفعّلة بين الهاتف والحاسوب ✓'}
+                    ? 'جارٍ مزامنة التغييرات...'
+                    : syncStatus === 'pending'
+                      ? 'محفوظ محلياً بدون إنترنت — ستتم المزامنة تلقائياً فور عودة الاتصال'
+                      : syncStatus === 'offline'
+                        ? 'وضع عدم الاتصال (البيانات محفوظة على جهازك)'
+                        : syncStatus === 'error'
+                          ? 'تعذرت المزامنة مؤقتاً'
+                          : 'المزامنة مفعّلة بين الهاتف والحاسوب ✓'}
                 </span>
               </div>
 

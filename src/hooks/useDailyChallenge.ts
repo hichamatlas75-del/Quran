@@ -18,7 +18,14 @@ import {
   signInWithGoogle,
   signOutGoogle
 } from '../firebase';
-import type { BookmarkItem, DailyChallengeState, ReaderSettings, WarshAyah } from '../types/quran';
+import type {
+  BookmarkItem,
+  DailyChallengeState,
+  ReaderSettings,
+  SyncStatus,
+  WarshAyah
+} from '../types/quran';
+import { useNetworkStatus } from './useNetworkStatus';
 
 export function getLocalDateKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -121,13 +128,19 @@ function sanitizeLastRead(lr: LastReadPosition): LastReadPosition {
 }
 
 export function useDailyChallenge() {
+  const isOnline = useNetworkStatus();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authNotice, setAuthNotice] = useState<{
     message: string;
     standaloneUrl?: string;
   } | null>(null);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+
+  // Offline-first Firestore metadata flags
+  const [statePending, setStatePending] = useState(false);
+  const [bookmarksPending, setBookmarksPending] = useState(false);
+  const [hasSyncError, setHasSyncError] = useState(false);
+  const [initialLoaded, setInitialLoaded] = useState(false);
 
   const [challenge, setChallenge] = useState<DailyChallengeState>(DEFAULT_CHALLENGE);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
@@ -135,7 +148,6 @@ export function useDailyChallenge() {
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
   const [syncedReciterId, setSyncedReciterId] = useState<string>('omar-qazabri');
 
-  // Keep latest values in refs for atomic cloud writes
   const challengeRef = useRef(challenge);
   const lastReadRef = useRef(lastRead);
   const settingsRef = useRef(settings);
@@ -149,7 +161,7 @@ export function useDailyChallenge() {
   bookmarksRef.current = bookmarks;
 
   const persistReadingState = useCallback(
-    async (
+    (
       uid: string,
       nextChallenge: DailyChallengeState,
       nextLastRead: LastReadPosition,
@@ -157,7 +169,7 @@ export function useDailyChallenge() {
       nextReciterId: string
     ) => {
       const path = `readingState/${uid}`;
-      setSyncStatus('syncing');
+      setHasSyncError(false);
       const payload: ReadingStateDoc = {
         ownerId: uid,
         completedHizbs: sanitizeCompletedHizbsForWrite(nextChallenge.completedHizbs),
@@ -175,18 +187,16 @@ export function useDailyChallenge() {
         updatedAt: new Date().toISOString()
       };
 
-      try {
-        await setDoc(doc(db, 'readingState', uid), payload);
-        setSyncStatus('synced');
-      } catch (err) {
-        setSyncStatus('error');
+      // Write immediately to Firestore IndexedDB queue; resolves once server confirms on reconnect
+      setDoc(doc(db, 'readingState', uid), payload).catch((err) => {
+        setHasSyncError(true);
         handleFirestoreError(err, OperationType.WRITE, path);
-      }
+      });
     },
     []
   );
 
-  // Subscribe to Auth & scoped real-time Firestore listeners
+  // Subscribe to Auth & offline-persistent real-time Firestore listeners (with metadata changes!)
   useEffect(() => {
     let unsubState: Unsubscribe | null = null;
     let unsubBookmarks: Unsubscribe | null = null;
@@ -201,7 +211,10 @@ export function useDailyChallenge() {
       setAuthReady(true);
 
       if (!nextUser) {
-        setSyncStatus('idle');
+        setStatePending(false);
+        setBookmarksPending(false);
+        setHasSyncError(false);
+        setInitialLoaded(false);
         setChallenge(DEFAULT_CHALLENGE);
         setBookmarks([]);
         setLastRead({ hizb: 1 });
@@ -210,13 +223,18 @@ export function useDailyChallenge() {
       }
 
       setAuthNotice(null);
-      setSyncStatus('syncing');
+      setHasSyncError(false);
 
-      // 1. Real-time listener on readingState/{uid}
+      // 1. Real-time + Offline IndexedDB listener on readingState/{uid}
       const stateRef = doc(db, 'readingState', nextUser.uid);
       unsubState = onSnapshot(
         stateRef,
+        { includeMetadataChanges: true },
         (snap) => {
+          setInitialLoaded(true);
+          setStatePending(snap.metadata.hasPendingWrites);
+          setHasSyncError(false);
+
           if (snap.exists()) {
             const data = snap.data() as Partial<ReadingStateDoc>;
             const rawCompleted = data.completedHizbs ?? {};
@@ -249,32 +267,33 @@ export function useDailyChallenge() {
             if (typeof data.reciterId === 'string' && data.reciterId.length > 0) {
               setSyncedReciterId(data.reciterId);
             }
-            setSyncStatus('synced');
-          } else {
-            // Initialize cloud document on first sign-in for this user
+          } else if (!snap.metadata.fromCache) {
+            // IMPORTANT OFFLINE GUARD: Only initialize a blank doc when server confirms it truly does not exist!
             persistReadingState(
               nextUser.uid,
               challengeRef.current,
               lastReadRef.current,
               settingsRef.current,
               reciterIdRef.current
-            ).catch(() => {});
+            );
           }
         },
         (err) => {
-          setSyncStatus('error');
+          setHasSyncError(true);
           handleFirestoreError(err, OperationType.GET, `readingState/${nextUser.uid}`);
         }
       );
 
-      // 2. Real-time listener on bookmarks filtered by ownerId == uid
+      // 2. Real-time + Offline IndexedDB listener on bookmarks filtered by ownerId == uid
       const bmQuery = query(
         collection(db, 'bookmarks'),
         where('ownerId', '==', nextUser.uid)
       );
       unsubBookmarks = onSnapshot(
         bmQuery,
+        { includeMetadataChanges: true },
         (snap) => {
+          setBookmarksPending(snap.metadata.hasPendingWrites);
           const items: BookmarkItem[] = snap.docs
             .map((d) => {
               const data = d.data();
@@ -291,7 +310,7 @@ export function useDailyChallenge() {
           setBookmarks(items);
         },
         (err) => {
-          setSyncStatus('error');
+          setHasSyncError(true);
           handleFirestoreError(err, OperationType.LIST, 'bookmarks');
         }
       );
@@ -304,9 +323,14 @@ export function useDailyChallenge() {
     };
   }, [persistReadingState]);
 
-  // Helper: ensure authenticated via Google Sign-In before writing persistent cloud data
   const ensureSignedIn = useCallback(async (): Promise<User | null> => {
     if (auth.currentUser) return auth.currentUser;
+    if (!navigator.onLine) {
+      setAuthNotice({
+        message: 'أنت غير متصل بالإنترنت حالياً. يلزم الاتصال مرة واحدة لتسجيل الدخول بحساب Google ثم يعمل التطبيق والمزامنة تلقائياً حتى بدون إنترنت.'
+      });
+      return null;
+    }
     const result = await signInWithGoogle();
     if (result.user) {
       setAuthNotice(null);
@@ -360,7 +384,7 @@ export function useDailyChallenge() {
         activeDays: Array.from(logDates).sort()
       };
       setChallenge(nextChallenge);
-      await persistReadingState(
+      persistReadingState(
         activeUser.uid,
         nextChallenge,
         lastReadRef.current,
@@ -383,7 +407,7 @@ export function useDailyChallenge() {
       startedAt: getLocalDateKey()
     };
     setChallenge(nextChallenge);
-    await persistReadingState(
+    persistReadingState(
       activeUser.uid,
       nextChallenge,
       lastReadRef.current,
@@ -401,25 +425,25 @@ export function useDailyChallenge() {
       const path = `bookmarks/${docId}`;
       const exists = bookmarksRef.current.some((b) => b.ayahId === ayah.id);
 
-      try {
-        setSyncStatus('syncing');
-        if (exists) {
-          await deleteDoc(doc(db, 'bookmarks', docId));
-        } else {
-          await setDoc(doc(db, 'bookmarks', docId), {
-            ownerId: activeUser.uid,
-            ayahId: ayah.id,
-            hizb: ayah.h,
-            surah: ayah.s,
-            ayahNo: ayah.a,
-            preview: ayah.txt.split(' ').slice(0, 7).join(' ').slice(0, 190),
-            savedAt: new Date().toISOString()
-          });
-        }
-        setSyncStatus('synced');
-      } catch (err) {
-        setSyncStatus('error');
-        handleFirestoreError(err, exists ? OperationType.DELETE : OperationType.WRITE, path);
+      setHasSyncError(false);
+      if (exists) {
+        deleteDoc(doc(db, 'bookmarks', docId)).catch((err) => {
+          setHasSyncError(true);
+          handleFirestoreError(err, OperationType.DELETE, path);
+        });
+      } else {
+        setDoc(doc(db, 'bookmarks', docId), {
+          ownerId: activeUser.uid,
+          ayahId: ayah.id,
+          hizb: ayah.h,
+          surah: ayah.s,
+          ayahNo: ayah.a,
+          preview: ayah.txt.split(' ').slice(0, 7).join(' ').slice(0, 190),
+          savedAt: new Date().toISOString()
+        }).catch((err) => {
+          setHasSyncError(true);
+          handleFirestoreError(err, OperationType.WRITE, path);
+        });
       }
     },
     [ensureSignedIn]
@@ -442,35 +466,31 @@ export function useDailyChallenge() {
       };
       setLastRead(nextLastRead);
 
+      persistReadingState(
+        activeUser.uid,
+        challengeRef.current,
+        nextLastRead,
+        settingsRef.current,
+        reciterIdRef.current
+      );
+
       const docId = `${activeUser.uid}_${ayah.id}`;
-      try {
-        await Promise.all([
-          persistReadingState(
-            activeUser.uid,
-            challengeRef.current,
-            nextLastRead,
-            settingsRef.current,
-            reciterIdRef.current
-          ),
-          setDoc(doc(db, 'bookmarks', docId), {
-            ownerId: activeUser.uid,
-            ayahId: ayah.id,
-            hizb: ayah.h,
-            surah: ayah.s,
-            ayahNo: ayah.a,
-            preview,
-            savedAt: nowIso
-          })
-        ]);
-      } catch (err) {
-        setSyncStatus('error');
+      setDoc(doc(db, 'bookmarks', docId), {
+        ownerId: activeUser.uid,
+        ayahId: ayah.id,
+        hizb: ayah.h,
+        surah: ayah.s,
+        ayahNo: ayah.a,
+        preview,
+        savedAt: nowIso
+      }).catch((err) => {
+        setHasSyncError(true);
         handleFirestoreError(err, OperationType.WRITE, `bookmarks/${docId}`);
-      }
+      });
     },
     [ensureSignedIn, persistReadingState]
   );
 
-  // Navigating Hizbs updates in-memory view without forcing a login popup, and syncs silently when signed in
   const saveLastRead = useCallback(
     (hizb: number, ayahId?: number) => {
       const nextLastRead = ayahId
@@ -484,7 +504,7 @@ export function useDailyChallenge() {
           nextLastRead,
           settingsRef.current,
           reciterIdRef.current
-        ).catch(() => {});
+        );
       }
     },
     [persistReadingState]
@@ -501,7 +521,7 @@ export function useDailyChallenge() {
           lastReadRef.current,
           nextSettings,
           reciterIdRef.current
-        ).catch(() => {});
+        );
       }
     },
     [persistReadingState]
@@ -517,11 +537,21 @@ export function useDailyChallenge() {
           lastReadRef.current,
           settingsRef.current,
           reciterId
-        ).catch(() => {});
+        );
       }
     },
     [persistReadingState]
   );
+
+  const hasPendingWrites = statePending || bookmarksPending;
+
+  const syncStatus: SyncStatus = useMemo(() => {
+    if (!user) return isOnline ? 'idle' : 'offline';
+    if (hasSyncError) return 'error';
+    if (!isOnline) return hasPendingWrites ? 'pending' : 'offline';
+    if (hasPendingWrites || !initialLoaded) return 'syncing';
+    return 'synced';
+  }, [user, isOnline, hasSyncError, hasPendingWrites, initialLoaded]);
 
   const todayKey = getLocalDateKey();
 
@@ -573,6 +603,8 @@ export function useDailyChallenge() {
   return {
     user,
     authReady,
+    isOnline,
+    hasPendingWrites,
     authNotice,
     dismissAuthNotice: () => setAuthNotice(null),
     syncStatus,

@@ -31,6 +31,8 @@ export type AppTab = 'reader' | 'hizbs' | 'surahs' | 'challenge' | 'prayer' | 'a
 
 export type ReadingMode = 'mushaf' | 'verses';
 
+export type SyncStatus = 'idle' | 'syncing' | 'pending' | 'offline' | 'synced' | 'error';
+
 export type PrayerMethodId = 'morocco' | 'mwl' | 'umm_al_qura' | 'egypt' | 'uoif' | 'isna';
 
 export interface CityPreset {

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import type { AppTab } from './types/quran';
+import { CheckCircle2 } from 'lucide-react';
+import type { AppTab, SyncStatus } from './types/quran';
 import { useTheme } from './hooks/useTheme';
 import { useWarshData } from './hooks/useWarshData';
 import { useDailyChallenge } from './hooks/useDailyChallenge';
@@ -21,6 +22,8 @@ export function App() {
   const { byHizb, bySurah, byId, loading, error, searchAyahs } = useWarshData();
   const {
     user,
+    isOnline,
+    hasPendingWrites,
     authNotice,
     dismissAuthNotice,
     syncStatus,
@@ -44,7 +47,7 @@ export function App() {
 
   const {
     spiritual,
-    syncing: spiritualSyncing,
+    pendingSync: spiritualPending,
     incrementTasbih,
     resetCurrentTasbih,
     selectTasbihPhrase,
@@ -54,6 +57,44 @@ export function App() {
     updatePrayerLocation,
     updatePrayerMethod
   } = useSpiritualSync(user);
+
+  const combinedSyncStatus: SyncStatus = useMemo(() => {
+    if (!user) return isOnline ? 'idle' : 'offline';
+    if (syncStatus === 'error') return 'error';
+    if (!isOnline) {
+      return hasPendingWrites || spiritualPending ? 'pending' : 'offline';
+    }
+    if (hasPendingWrites || spiritualPending || syncStatus === 'syncing') {
+      return 'syncing';
+    }
+    return 'synced';
+  }, [user, isOnline, syncStatus, hasPendingWrites, spiritualPending]);
+
+  const [reconnectedToast, setReconnectedToast] = useState(false);
+  const wasOfflineRef = useRef(false);
+
+  useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      return;
+    }
+    if (wasOfflineRef.current && isOnline) {
+      if (!user) {
+        wasOfflineRef.current = false;
+        return;
+      }
+      if (combinedSyncStatus === 'synced') {
+        wasOfflineRef.current = false;
+        setReconnectedToast(true);
+      }
+    }
+  }, [isOnline, user, combinedSyncStatus]);
+
+  useEffect(() => {
+    if (!reconnectedToast) return;
+    const timer = window.setTimeout(() => setReconnectedToast(false), 3800);
+    return () => window.clearTimeout(timer);
+  }, [reconnectedToast]);
 
   const [activeTab, setActiveTab] = useState<AppTab>('reader');
   const [chromeVisible, setChromeVisible] = useState(false);
@@ -172,12 +213,25 @@ export function App() {
         bookmarks={bookmarks}
         onJumpToAyah={handleJumpToHizbOrAyah}
         user={user}
-        syncStatus={syncStatus}
+        syncStatus={combinedSyncStatus}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
         immersiveMode={isReaderTab}
         visible={showFloatingChrome}
       />
+
+      {reconnectedToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 inset-x-3 sm:inset-x-auto sm:start-1/2 sm:-translate-x-1/2 z-50 pointer-events-none flex justify-center"
+        >
+          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--emerald-deep)] text-[#FFF9EC] border border-[#D4A843]/80 shadow-xl text-xs sm:text-sm font-bold">
+            <CheckCircle2 className="w-4 h-4 text-[#F4D992] shrink-0" />
+            <span>عاد الاتصال — تمت مزامنة بياناتك بين أجهزتك تلقائياً ✓</span>
+          </div>
+        </div>
+      )}
 
       {authNotice && (
         <div
@@ -268,7 +322,7 @@ export function App() {
             completedHizbs={challenge.completedHizbs}
             stats={stats}
             user={user}
-            syncStatus={syncStatus}
+            syncStatus={combinedSyncStatus}
             onSignIn={handleSignIn}
             onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
             onToggleHizbComplete={toggleHizbComplete}
@@ -291,7 +345,7 @@ export function App() {
           <AdhkarTasbihView
             spiritual={spiritual}
             user={user}
-            syncing={spiritualSyncing}
+            syncStatus={combinedSyncStatus}
             onSignIn={handleSignIn}
             onIncrementTasbih={incrementTasbih}
             onResetCurrentTasbih={resetCurrentTasbih}

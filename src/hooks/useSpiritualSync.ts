@@ -31,16 +31,15 @@ const VALID_METHODS = new Set<PrayerMethodId>([
 
 export function useSpiritualSync(user: User | null) {
   const [state, setState] = useState<SpiritualState>(DEFAULT_SPIRITUAL_STATE);
-  const [syncing, setSyncing] = useState(false);
+  const [pendingSync, setPendingSync] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  // Debounce rapid tasbih taps (450ms) so tapping 33x quickly writes cleanly to Firestore without spamming writes
+  // Debounce rapid tasbih taps (450ms) so fast counting writes cleanly to IndexedDB / cloud
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const writeToCloud = useCallback(async (uid: string, next: SpiritualState) => {
+  const writeToCloud = useCallback((uid: string, next: SpiritualState) => {
     const path = `spiritualState/${uid}`;
-    setSyncing(true);
     const today = getLocalDateKey();
     const safeMethod: PrayerMethodId = VALID_METHODS.has(next.prayerMethod)
       ? next.prayerMethod
@@ -65,13 +64,10 @@ export function useSpiritualSync(user: User | null) {
       updatedAt: new Date().toISOString()
     };
 
-    try {
-      await setDoc(doc(db, 'spiritualState', uid), payload);
-    } catch (err) {
+    // Queues into IndexedDB immediately when offline and auto-flushes to Firestore upon reconnect!
+    setDoc(doc(db, 'spiritualState', uid), payload).catch((err) => {
       handleFirestoreError(err, OperationType.WRITE, path);
-    } finally {
-      setSyncing(false);
-    }
+    });
   }, []);
 
   const scheduleCloudWrite = useCallback(
@@ -83,21 +79,22 @@ export function useSpiritualSync(user: User | null) {
         saveTimerRef.current = null;
       }
       if (immediate) {
-        writeToCloud(uid, next).catch(() => {});
+        writeToCloud(uid, next);
       } else {
         saveTimerRef.current = setTimeout(() => {
-          writeToCloud(uid, stateRef.current).catch(() => {});
+          writeToCloud(uid, stateRef.current);
         }, 450);
       }
     },
     [writeToCloud]
   );
 
-  // Scoped real-time Firestore listener on spiritualState/{uid}
+  // Scoped real-time + Offline IndexedDB Firestore listener on spiritualState/{uid}
   useEffect(() => {
     let unsub: Unsubscribe | null = null;
 
     if (!user) {
+      setPendingSync(false);
       setState(DEFAULT_SPIRITUAL_STATE);
       return;
     }
@@ -105,8 +102,11 @@ export function useSpiritualSync(user: User | null) {
     const ref = doc(db, 'spiritualState', user.uid);
     unsub = onSnapshot(
       ref,
+      { includeMetadataChanges: true },
       (snap) => {
+        setPendingSync(snap.metadata.hasPendingWrites);
         const today = getLocalDateKey();
+
         if (snap.exists()) {
           const d = snap.data();
           const isSameTasbihDay = d.tasbihTodayDate === today;
@@ -128,9 +128,9 @@ export function useSpiritualSync(user: User | null) {
                 ? d.adhkarDoneIds.filter((x): x is string => typeof x === 'string')
                 : []
           });
-        } else {
-          // Initialize first cloud doc for this user
-          writeToCloud(user.uid, stateRef.current).catch(() => {});
+        } else if (!snap.metadata.fromCache) {
+          // Offline safety guard: only create initial cloud doc when server confirms absence
+          writeToCloud(user.uid, stateRef.current);
         }
       },
       (err) => {
@@ -243,7 +243,7 @@ export function useSpiritualSync(user: User | null) {
 
   return {
     spiritual: state,
-    syncing,
+    pendingSync,
     incrementTasbih,
     resetCurrentTasbih,
     selectTasbihPhrase,

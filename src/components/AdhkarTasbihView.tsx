@@ -6,18 +6,21 @@ import {
   CheckCircle2,
   Vibrate,
   Cloud,
+  CloudOff,
+  WifiOff,
+  RefreshCw,
   LogIn,
   BookHeart,
   CircleDot
 } from 'lucide-react';
-import type { DhikrCategory, SpiritualState } from '../types/quran';
+import type { DhikrCategory, SpiritualState, SyncStatus } from '../types/quran';
 import { ADHKAR_LIST, DHIKR_CATEGORIES, TASBIH_PHRASES } from '../data/adhkarData';
 import { RubStarIcon } from './Ornaments';
 
 interface AdhkarTasbihViewProps {
   spiritual: SpiritualState;
   user: User | null;
-  syncing: boolean;
+  syncStatus: SyncStatus;
   onSignIn: () => void;
   onIncrementTasbih: () => void;
   onResetCurrentTasbih: () => void;
@@ -32,7 +35,7 @@ const TARGET_PRESETS = [33, 99, 100, 1000];
 export const AdhkarTasbihView: React.FC<AdhkarTasbihViewProps> = ({
   spiritual,
   user,
-  syncing,
+  syncStatus,
   onSignIn,
   onIncrementTasbih,
   onResetCurrentTasbih,
@@ -107,6 +110,20 @@ export const AdhkarTasbihView: React.FC<AdhkarTasbihViewProps> = ({
     }
   };
 
+  const statusSubtitle = !user
+    ? syncStatus === 'offline'
+      ? 'وضع عدم الاتصال: عدّاد التسبيح والأذكار يعمل ويُحفظ محلياً على جهازك.'
+      : 'سجّل الدخول بحساب Google لمزامنة عدّاد التسبيح والأذكار بين هاتفك وحاسوبك.'
+    : syncStatus === 'pending'
+      ? `تغييراتك محفوظة محلياً بدون إنترنت (${user.email}) — ستتم المزامنة تلقائياً فور عودة الاتصال.`
+      : syncStatus === 'offline'
+        ? `وضع عدم الاتصال (${user.email}) — يمكنك التسبيح وحفظ أذكارك بدون إنترنت.`
+        : syncStatus === 'syncing'
+          ? `جارٍ مزامنة عدّاد تسبيحك وأذكارك مع حسابك (${user.email})...`
+          : syncStatus === 'error'
+            ? `تعذرت المزامنة مؤقتاً (${user.email}) — بياناتك محفوظة على جهازك.`
+            : `عدّاد تسبيحك وأذكارك متزامن مع حسابك (${user.email}) ✓`;
+
   return (
     <section className="space-y-5">
       {/* Top Mode Switcher + Cloud Sync Strip */}
@@ -118,9 +135,7 @@ export const AdhkarTasbihView: React.FC<AdhkarTasbihViewProps> = ({
               الأذكار اليومية والمسبحة الإلكترونية
             </h1>
             <p className="text-xs sm:text-sm text-[#E5DFD0]/90 mt-0.5">
-              {user
-                ? `عدّاد تسبيحك وأذكارك متزامن مع حسابك (${user.email}) ${syncing ? '• جارٍ الحفظ...' : '✓'}`
-                : 'سجّل الدخول بحساب Google لمزامنة عدّاد التسبيح والأذكار بين هاتفك وحاسوبك.'}
+              {statusSubtitle}
             </p>
           </div>
 
@@ -134,9 +149,41 @@ export const AdhkarTasbihView: React.FC<AdhkarTasbihViewProps> = ({
               <span>مزامنة بـ Google</span>
             </button>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 border border-emerald-300/40 text-xs font-bold text-emerald-100 shrink-0">
-              <Cloud className="w-3.5 h-3.5" />
-              <span>متزامن ✓</span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold shrink-0 ${
+                syncStatus === 'pending' || syncStatus === 'offline'
+                  ? 'bg-amber-400/15 border-amber-300/45 text-amber-100'
+                  : syncStatus === 'error'
+                    ? 'bg-red-500/20 border-red-300/45 text-red-100'
+                    : 'bg-white/12 border-emerald-300/40 text-emerald-100'
+              }`}
+            >
+              {syncStatus === 'pending' ? (
+                <>
+                  <CloudOff className="w-3.5 h-3.5" />
+                  <span>محفوظ محلياً • بانتظار الاتصال</span>
+                </>
+              ) : syncStatus === 'offline' ? (
+                <>
+                  <WifiOff className="w-3.5 h-3.5" />
+                  <span>وضع عدم الاتصال</span>
+                </>
+              ) : syncStatus === 'syncing' ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>جارٍ المزامنة...</span>
+                </>
+              ) : syncStatus === 'error' ? (
+                <>
+                  <CloudOff className="w-3.5 h-3.5" />
+                  <span>تعذرت المزامنة</span>
+                </>
+              ) : (
+                <>
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>متزامن ✓</span>
+                </>
+              )}
             </span>
           )}
         </div>

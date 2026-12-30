@@ -10,10 +10,13 @@ import {
   Sparkles,
   Award,
   Cloud,
+  CloudOff,
+  WifiOff,
+  RefreshCw,
   LogIn
 } from 'lucide-react';
 import { WARSH_HIZBS, WARSH_SURAHS } from '../data/warshMeta';
-import type { DailyChallengeLog } from '../types/quran';
+import type { DailyChallengeLog, SyncStatus } from '../types/quran';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
 
 interface DailyChallengeViewProps {
@@ -30,7 +33,7 @@ interface DailyChallengeViewProps {
     khatmasCompleted: number;
   };
   user: User | null;
-  syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  syncStatus: SyncStatus;
   onSignIn: () => void;
   onOpenHizb: (hizb: number) => void;
   onToggleHizbComplete: (hizb: number) => void;
@@ -73,24 +76,68 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
     }
   ];
 
+  const isOfflineOrPending = syncStatus === 'offline' || syncStatus === 'pending';
+
+  const syncTitle = !user
+    ? syncStatus === 'offline'
+      ? 'وضع عدم الاتصال — تقدمك محفوظ محلياً على جهازك'
+      : 'مزامنة الختمة وموضع القراءة بين الهاتف والحاسوب'
+    : syncStatus === 'pending'
+      ? `محفوظ محلياً بدون إنترنت (${user.email})`
+      : syncStatus === 'offline'
+        ? `وضع عدم الاتصال (${user.email})`
+        : syncStatus === 'syncing'
+          ? `جارٍ مزامنة التغييرات... (${user.email})`
+          : syncStatus === 'error'
+            ? `تعذرت المزامنة مؤقتاً (${user.email})`
+            : `المزامنة الفورية مفعّلة (${user.email}) ✓`;
+
+  const syncSubtitle = !user
+    ? syncStatus === 'offline'
+      ? 'يمكنك القراءة وتسجيل الأحزاب بدون إنترنت، ثم تسجيل الدخول بـ Google للمزامنة عند عودة الاتصال.'
+      : 'سجّل الدخول بحساب Google لحفظ وردك اليومي وعلاماتك ومتابعتها من أي جهاز.'
+    : syncStatus === 'pending'
+      ? 'تغييراتك محفوظة بأمان على جهازك وستتم مزامنتها تلقائياً مع بقية أجهزتك فور عودة الاتصال.'
+      : syncStatus === 'offline'
+        ? 'يمكنك مواصلة الختمة وتسجيل الأحزاب بدون إنترنت، وسيتم حفظ كل شيء ومزامنته تلقائياً عند العودة.'
+        : syncStatus === 'syncing'
+          ? 'يتم الآن إرسال آخر التحديثات وتوحيد تقدمك بين الهاتف والحاسوب...'
+          : syncStatus === 'error'
+            ? 'بياناتك محفوظة على جهازك وستُعاد محاولة المزامنة تلقائياً فور استقرار الاتصال.'
+            : 'تقدمك في الـ 60 حزباً وآخر آية محفوظة يتحدثان لحظياً على جميع أجهزتك.';
+
   return (
     <section className="space-y-5">
       {/* Multi-Device Sync Banner */}
       <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[var(--emerald-soft)] text-[var(--emerald-deep)] flex items-center justify-center shrink-0">
-            <Cloud className="w-4 h-4" />
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              isOfflineOrPending
+                ? 'bg-[var(--gold-soft)] text-[var(--gold-primary)]'
+                : syncStatus === 'error'
+                  ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+                  : 'bg-[var(--emerald-soft)] text-[var(--emerald-deep)]'
+            }`}
+          >
+            {syncStatus === 'pending' ? (
+              <CloudOff className="w-4 h-4" />
+            ) : syncStatus === 'offline' ? (
+              <WifiOff className="w-4 h-4" />
+            ) : syncStatus === 'syncing' ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : syncStatus === 'error' ? (
+              <CloudOff className="w-4 h-4" />
+            ) : (
+              <Cloud className="w-4 h-4" />
+            )}
           </div>
           <div>
             <p className="text-xs sm:text-sm font-extrabold text-[var(--emerald-deep)]">
-              {user
-                ? `المزامنة الفورية مفعّلة (${user.email}) ${syncStatus === 'syncing' ? '• جارٍ الحفظ...' : '✓'}`
-                : 'مزامنة الختمة وموضع القراءة بين الهاتف والحاسوب'}
+              {syncTitle}
             </p>
             <p className="text-[0.72rem] text-[var(--ink-secondary)]">
-              {user
-                ? 'تقدمك في الـ 60 حزباً وآخر آية محفوظة يتحدثان لحظياً على جميع أجهزتك.'
-                : 'سجّل الدخول بحساب Google لحفظ وردك اليومي وعلاماتك ومتابعتها من أي جهاز.'}
+              {syncSubtitle}
             </p>
           </div>
         </div>
