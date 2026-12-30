@@ -291,7 +291,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Discreet WhatsApp Share Button (same palette) */}
           <a
             href={`https://wa.me/?text=${encodeURIComponent(
-              'المصحف المغربي الكريم (60 حزباً برواية ورش عن نافع) — قراءة مريحة، تلاوة متزامنة، تحدي حزب كل يوم، مواقيت الصلاة والأذكار، ويعمل حتى بدون إنترنت:\nhttps://quran-60hizb.cloud.run'
+              'المصحف المغربي برواية ورش\nhttps://quran-60hizb.cloud.run/mushaf'
             )}`}
             target="_blank"
             rel="noopener noreferrer"

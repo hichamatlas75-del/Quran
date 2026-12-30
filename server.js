@@ -83,6 +83,7 @@ app.get('/healthz', (_req, res) => {
 
 // SPA fallback
 app.get('/{*splat}', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(DIST_DIR, 'index.html'));
 });
 
