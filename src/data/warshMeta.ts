@@ -1,4 +1,4 @@
-// Auto-generated from official King Fahd Complex (KFGQPC) Warsh v10 data & quran-meta/warsh
+// Auto-generated from official King Fahd Complex (KFGQPC) Warsh v2.1 data & quran-meta/warsh
 export interface ThumnMeta {
   thumnId: number;
   thumnInHizb: number; // 1..8
@@ -3938,7 +3938,7 @@ export const WARSH_HIZBS: HizbMeta[] = [
         "thumnId": 209,
         "thumnInHizb": 1,
         "startAyahId": 1808,
-        "endAyahId": 1832,
+        "endAyahId": 1828,
         "surah": 15,
         "ayahNo": 1,
         "preview": "أَلَٓر۪ۖ تِلْكَ ءَايَٰتُ اُ۬لْكِتَٰبِ"
@@ -3946,11 +3946,11 @@ export const WARSH_HIZBS: HizbMeta[] = [
       {
         "thumnId": 210,
         "thumnInHizb": 2,
-        "startAyahId": 1833,
+        "startAyahId": 1829,
         "endAyahId": 1855,
         "surah": 15,
-        "ayahNo": 26,
-        "preview": "وَلَقَدْ خَلَقْنَا اَ۬لِانسَٰنَ مِن"
+        "ayahNo": 22,
+        "preview": "وَأَرْسَلْنَا اَ۬لرِّيَٰحَ لَوَٰقِحَ فَأَنزَلْنَا"
       },
       {
         "thumnId": 211,
@@ -4892,7 +4892,7 @@ export const WARSH_HIZBS: HizbMeta[] = [
         "endAyahId": 2950,
         "surah": 26,
         "ayahNo": 1,
-        "preview": "طَسِٓمِّٓۖ تِلْكَ ءَايَٰتُ اُ۬لْكِتَٰبِ"
+        "preview": "طَسِٓمِّٓۖ تِلْكَ ءَايَٰتُ اُ۬لْكِتَٰبِ"
       },
       {
         "thumnId": 294,
@@ -5067,7 +5067,7 @@ export const WARSH_HIZBS: HizbMeta[] = [
         "endAyahId": 3258,
         "surah": 28,
         "ayahNo": 1,
-        "preview": "طَسِٓمِّٓۖ تِلْكَ ءَايَٰتُ اُ۬لْكِتَٰبِ"
+        "preview": "طَسِٓمِّٓۖ تِلْكَ ءَايَٰتُ اُ۬لْكِتَٰبِ"
       },
       {
         "thumnId": 309,
@@ -5816,7 +5816,7 @@ export const WARSH_HIZBS: HizbMeta[] = [
         "endAyahId": 4131,
         "surah": 40,
         "ayahNo": 1,
-        "preview": "ح۪مِٓۖ تَنزِيلُ اُ۬لْكِتَٰبِ مِنَ"
+        "preview": "ح۪مِٓۖ تَنزِيلُ اُ۬لْكِتَٰبِ مِنَ"
       },
       {
         "thumnId": 374,
@@ -6142,7 +6142,7 @@ export const WARSH_HIZBS: HizbMeta[] = [
       47,
       48
     ],
-    "preview": "ح۪مِٓۖ تَنزِيلُ اُ۬لْكِتَٰبِ مِنَ اَ۬للَّهِ اِ۬لْعَزِيزِ",
+    "preview": "ح۪مِٓۖ تَنزِيلُ اُ۬لْكِتَٰبِ مِنَ اَ۬للَّهِ اِ۬لْعَزِيزِ",
     "thumns": [
       {
         "thumnId": 401,
@@ -6151,7 +6151,7 @@ export const WARSH_HIZBS: HizbMeta[] = [
         "endAyahId": 4503,
         "surah": 46,
         "ayahNo": 1,
-        "preview": "ح۪مِٓۖ تَنزِيلُ اُ۬لْكِتَٰبِ مِنَ"
+        "preview": "ح۪مِٓۖ تَنزِيلُ اُ۬لْكِتَٰبِ مِنَ"
       },
       {
         "thumnId": 402,

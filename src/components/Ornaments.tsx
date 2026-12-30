@@ -126,10 +126,10 @@ export const SurahHeaderBanner: React.FC<{ surah: SurahMeta; showBasmala: boolea
 
     {showBasmala && (
       <p
-        className="font-amiri text-2xl sm:text-3xl mt-4 mb-2 text-[var(--emerald-deep)] select-text"
-        style={{ lineHeight: 1.8 }}
+        className="font-warsh text-2xl sm:text-3xl mt-4 mb-2 text-[var(--emerald-deep)] select-text"
+        style={{ lineHeight: 1.9 }}
       >
-        بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+        بِسْمِ اِ۬للَّهِ اِ۬لرَّحْمَٰنِ اِ۬لرَّحِيمِ
       </p>
     )}
   </div>

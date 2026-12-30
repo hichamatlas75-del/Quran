@@ -5,7 +5,9 @@ import * as qalun from 'quran-meta/qalun';
 import { convertAyah } from 'quran-meta';
 
 const ROOT = process.cwd();
-const RAW_PATH = path.join(ROOT, 'public/data/warshData_v10.json');
+const RAW_V21_PATH = path.join(ROOT, 'public/data/warshData_v2-1.json');
+const RAW_V10_PATH = path.join(ROOT, 'public/data/warshData_v10.json');
+const RAW_PATH = fs.existsSync(RAW_V21_PATH) ? RAW_V21_PATH : RAW_V10_PATH;
 const OUT_JSON = path.join(ROOT, 'public/data/warsh-mushaf.json');
 const OUT_META_TS = path.join(ROOT, 'src/data/warshMeta.ts');
 
@@ -20,7 +22,7 @@ const sajdaSet = new Set(warsh.SajdaList);
 function stripDiacritics(str) {
   return str
     .replace(/۞/g, '')
-    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF]/g, '')
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF\u200F\u200E]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
@@ -48,7 +50,7 @@ for (let h = 1; h <= 60; h++) {
       }
     }
 
-    // Fallback for the 19 Surah-boundary thumns via Qalun->Warsh exact mapping
+    // Fallback for Surah-boundary thumns via Qalun->Warsh exact mapping
     if (secondThumnStartId === null) {
       const qThumnId = (qId - 1) * 2 + 2;
       const qt = qalun.getThumunAlHizbMeta(qThumnId);
@@ -107,9 +109,15 @@ for (let id = 1; id <= 6214; id++) {
 const compactAyahs = raw.map((item) => {
   const div = ayahDivision[item.id];
   const hafsPair = warsh.convertAyahTo(item.sura_no, item.aya_no, 'Hafs');
-  // Separate trailing Warsh ayah number from text cleanly so we can render an authentic ornamental medallion
+  // Separate trailing Warsh ayah number (Eastern digits in v10 or PUA medallion ligature in v2.1)
+  // and leading ۞ marker; replace U+00A0 (NBSP) with U+0020 so 100% of codepoints exist in warsh.10.woff2
   const rawTxt = item.aya_text.trim();
-  const cleanTxt = rawTxt.replace(/\u00a0?[٠-٩]+$/, '').replace(/^۞\u00a0?\s*/, '').trim();
+  const cleanTxt = rawTxt
+    .replace(/\u00a0?[\uFB50-\uFDFF\uFE70-\uFEFF\uE000-\uF8FF٠-٩]+$/, '')
+    .replace(/^۞\u00a0?\s*/, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
   const hasMidStar = cleanTxt.includes('۞');
 
   return {
@@ -203,7 +211,7 @@ for (let h = 1; h <= 60; h++) {
 }
 
 fs.mkdirSync(path.dirname(OUT_META_TS), { recursive: true });
-const tsContent = `// Auto-generated from official King Fahd Complex (KFGQPC) Warsh v10 data & quran-meta/warsh
+const tsContent = `// Auto-generated from official King Fahd Complex (KFGQPC) Warsh v2.1 data & quran-meta/warsh
 export interface ThumnMeta {
   thumnId: number;
   thumnInHizb: number; // 1..8
