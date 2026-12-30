@@ -69,12 +69,14 @@ export function App() {
     bookmarks,
     bookmarkSet,
     lastRead,
+    challengeLastRead,
     settings,
     syncedReciterId,
     toggleHizbComplete,
     startNewKhatma,
     toggleBookmark,
-    saveResumeAyah,
+    saveRegularResumeAyah,
+    saveChallengeResumeAyah,
     saveLastRead,
     updateSettings,
     saveSyncedReciterId
@@ -141,23 +143,30 @@ export function App() {
 
   const currentHizbAyahs = useMemo(() => byHizb.get(currentHizb) ?? [], [byHizb, currentHizb]);
 
-  // Automatically sync current Hizb & jump straight to saved resume verse when cloud state loads or updates
+  // Automatically sync current Hizb & jump straight to the most recently updated ribbon (Challenge or Regular) on cloud load
   useEffect(() => {
-    if (loading || !user || !lastRead.savedAt) return;
-    if (lastAppliedCloudResumeRef.current === lastRead.savedAt) return;
-    lastAppliedCloudResumeRef.current = lastRead.savedAt;
-    if (lastRead.hizb >= 1 && lastRead.hizb <= 60) {
-      setCurrentHizb(lastRead.hizb);
+    if (loading || !user) return;
+    const latestRibbon = (() => {
+      const regTs = lastRead.savedAt || '';
+      const chTs = challengeLastRead?.savedAt || '';
+      if (chTs && (!regTs || chTs >= regTs)) return challengeLastRead;
+      return regTs ? lastRead : null;
+    })();
+    if (!latestRibbon?.savedAt) return;
+    if (lastAppliedCloudResumeRef.current === latestRibbon.savedAt) return;
+    lastAppliedCloudResumeRef.current = latestRibbon.savedAt;
+    if (latestRibbon.hizb >= 1 && latestRibbon.hizb <= 60) {
+      setCurrentHizb(latestRibbon.hizb);
       try {
-        localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(lastRead.hizb));
+        localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(latestRibbon.hizb));
       } catch {
         // Ignore
       }
     }
-    if (lastRead.ayahId) {
-      setTargetAyahId(lastRead.ayahId);
+    if (latestRibbon.ayahId) {
+      setTargetAyahId(latestRibbon.ayahId);
     }
-  }, [loading, user, lastRead.hizb, lastRead.ayahId, lastRead.savedAt]);
+  }, [loading, user, lastRead, challengeLastRead]);
 
   const handleChangeHizb = useCallback(
     (hizb: number) => {
@@ -223,10 +232,15 @@ export function App() {
     [handleChangeHizb]
   );
 
-  const handleJumpToResume = useCallback(() => {
+  const handleJumpToRegularResume = useCallback(() => {
     if (!lastRead.ayahId) return;
     handleJumpToHizbOrAyah(lastRead.hizb, lastRead.ayahId);
   }, [lastRead.hizb, lastRead.ayahId, handleJumpToHizbOrAyah]);
+
+  const handleJumpToChallengeResume = useCallback(() => {
+    if (!challengeLastRead?.ayahId) return;
+    handleJumpToHizbOrAyah(challengeLastRead.hizb, challengeLastRead.ayahId);
+  }, [challengeLastRead, handleJumpToHizbOrAyah]);
 
   // Trigger audio.playSurah SYNCHRONOUSLY inside user click gesture (fixes iOS Safari NotAllowedError!)
   const handlePlaySurahFromIndex = useCallback(
@@ -256,6 +270,8 @@ export function App() {
         settings={settings}
         onUpdateSettings={updateSettings}
         bookmarks={bookmarks}
+        regularLastRead={lastRead}
+        challengeLastRead={challengeLastRead}
         onJumpToAyah={handleJumpToHizbOrAyah}
         user={user}
         syncStatus={combinedSyncStatus}
@@ -327,8 +343,10 @@ export function App() {
             isPlaying={audio.isPlaying}
             reciter={audio.reciter}
             bookmarkSet={bookmarkSet}
-            savedResumeAyahId={lastRead.ayahId}
-            savedResumeHizb={lastRead.hizb}
+            savedRegularAyahId={lastRead.ayahId}
+            savedRegularHizb={lastRead.hizb}
+            savedChallengeAyahId={challengeLastRead?.ayahId}
+            savedChallengeHizb={challengeLastRead?.hizb}
             isHizbCompleted={Boolean(challenge.completedHizbs[currentHizb])}
             isSuggestedToday={stats.suggestedHizb === currentHizb}
             chromeVisible={chromeVisible}
@@ -337,12 +355,14 @@ export function App() {
             onToggleChrome={() => setChromeVisible((v) => !v)}
             onHideChrome={() => setChromeVisible(false)}
             onChangeHizb={handleChangeHizb}
-            onJumpToResume={handleJumpToResume}
+            onJumpToRegularResume={handleJumpToRegularResume}
+            onJumpToChallengeResume={handleJumpToChallengeResume}
             onOpenHizbGrid={() => handleSelectTab('hizbs')}
             onPlayAyah={audio.playFromAyah}
             onTogglePlay={audio.togglePlay}
             onToggleBookmark={toggleBookmark}
-            onSaveResumeAyah={saveResumeAyah}
+            onSaveRegularResumeAyah={saveRegularResumeAyah}
+            onSaveChallengeResumeAyah={saveChallengeResumeAyah}
             onToggleHizbComplete={toggleHizbComplete}
           />
         )}
@@ -371,6 +391,8 @@ export function App() {
               stats={stats}
               user={user}
               syncStatus={combinedSyncStatus}
+              challengeLastRead={challengeLastRead}
+              onJumpToChallengeResume={handleJumpToChallengeResume}
               onSignIn={handleSignIn}
               onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
               onToggleHizbComplete={toggleHizbComplete}

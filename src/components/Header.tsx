@@ -24,6 +24,7 @@ import {
   Download
 } from 'lucide-react';
 import type { AppTab, BookmarkItem, ReaderSettings, SyncStatus } from '../types/quran';
+import type { LastReadPosition } from '../hooks/useDailyChallenge';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
 import { WARSH_SURAHS } from '../data/warshMeta';
 
@@ -40,6 +41,8 @@ interface HeaderProps {
   settings: ReaderSettings;
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
   bookmarks: BookmarkItem[];
+  regularLastRead: LastReadPosition;
+  challengeLastRead: LastReadPosition | null;
   onJumpToAyah: (hizb: number, ayahId: number) => void;
   user: User | null;
   syncStatus: SyncStatus;
@@ -63,6 +66,8 @@ export const Header: React.FC<HeaderProps> = ({
   settings,
   onUpdateSettings,
   bookmarks,
+  regularLastRead,
+  challengeLastRead,
   onJumpToAyah,
   user,
   syncStatus,
@@ -253,28 +258,36 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {/* Bookmarks Popover Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setShowBookmarks((v) => !v);
-              setShowSettings(false);
-              setShowAccount(false);
-            }}
-            aria-expanded={showBookmarks}
-            aria-label="العلامات المرجعية المحفوظة"
-            className={`relative p-1.5 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
-              showBookmarks
-                ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
-            }`}
-          >
-            <Bookmark className="w-4 h-4" />
-            {bookmarks.length > 0 && (
-              <span className="absolute -top-1 -start-1 min-w-[1.05rem] h-[1.05rem] px-1 rounded-full bg-[var(--gold-primary)] text-[#07291F] text-[0.62rem] font-extrabold flex items-center justify-center">
-                {toArabicDigits(bookmarks.length)}
-              </span>
-            )}
-          </button>
+          {(() => {
+            const totalMarks =
+              (challengeLastRead?.ayahId ? 1 : 0) +
+              (regularLastRead.ayahId ? 1 : 0) +
+              bookmarks.length;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBookmarks((v) => !v);
+                  setShowSettings(false);
+                  setShowAccount(false);
+                }}
+                aria-expanded={showBookmarks}
+                aria-label="المرجعيات ومواضع القراءة"
+                className={`relative p-1.5 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                  showBookmarks
+                    ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
+                }`}
+              >
+                <Bookmark className="w-4 h-4" />
+                {totalMarks > 0 && (
+                  <span className="absolute -top-1 -start-1 min-w-[1.05rem] h-[1.05rem] px-1 rounded-full bg-[var(--gold-primary)] text-[#07291F] text-[0.62rem] font-extrabold flex items-center justify-center">
+                    {toArabicDigits(totalMarks)}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
 
           {/* Typography & Display Settings Popover */}
           <button
@@ -597,46 +610,139 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* Bookmarks Popover Panel */}
+          {/* Bookmarks Popover Panel: 2 Fixed Ribbons + Optional Manual Favorites */}
           {showBookmarks && (
-            <div className="absolute top-full end-0 mt-2 w-80 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-ornate)] shadow-2xl p-4 z-50">
+            <div className="absolute top-full end-0 mt-2 w-80 sm:w-[22rem] rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-ornate)] shadow-2xl p-4 z-50 max-h-[80vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 mb-3">
-                <span className="font-bold text-sm text-[var(--emerald-deep)]">العلامات المرجعية</span>
-                <span className="text-xs text-[var(--ink-muted)]">{toArabicDigits(bookmarks.length)} محفوظة</span>
+                <span className="font-bold text-sm text-[var(--emerald-deep)]">المرجعيات ومواضع القراءة</span>
+                <span className="text-[0.68rem] text-[var(--ink-muted)]">فصل التحدي عن القراءة العادية</span>
               </div>
-              {bookmarks.length === 0 ? (
-                <p className="text-xs text-[var(--ink-muted)] text-center py-5">
-                  لا توجد علامات محفوظة بعد. اضغط على أي آية داخل المصحف لحفظ موضع قراءتك.
-                </p>
-              ) : (
-                <ul className="space-y-2 max-h-72 overflow-y-auto">
-                  {bookmarks.map((bm) => {
-                    const surah = WARSH_SURAHS[bm.surah - 1];
-                    return (
-                      <li key={bm.ayahId}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onJumpToAyah(bm.hizb, bm.ayahId);
-                            setShowBookmarks(false);
-                          }}
-                          className="w-full text-start p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--gold-soft)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
-                        >
-                          <div className="flex items-center justify-between text-xs font-bold text-[var(--emerald-deep)] mb-1">
-                            <span>
-                              سورة {surah?.nameAr} — آية {toArabicDigits(bm.ayahNo)}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--gold-primary)]">
-                              الحزب {toArabicDigits(bm.hizb)}
-                            </span>
-                          </div>
-                          <p className="font-warsh text-sm text-[var(--ink-secondary)] truncate">{bm.preview}...</p>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+
+              {/* Fixed Single-Ribbon Cards */}
+              <div className="space-y-2 mb-3.5">
+                {/* Ribbon 1: 60-Hizb Challenge */}
+                <div className="rounded-xl border border-[#D4A843]/60 bg-[var(--gold-soft)]/50 p-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--gold-primary)]">
+                      <Flame className="w-3.5 h-3.5" />
+                      <span>آخر موضع في تحدي 60 حزباً</span>
+                    </span>
+                    {challengeLastRead?.ayahId && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#D4A843] text-[#07291F] text-[0.65rem] font-extrabold">
+                        الحزب {toArabicDigits(challengeLastRead.hizb)}
+                      </span>
+                    )}
+                  </div>
+                  {challengeLastRead?.ayahId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToAyah(challengeLastRead.hizb, challengeLastRead.ayahId!);
+                        setShowBookmarks(false);
+                      }}
+                      className="w-full text-start rounded-lg bg-[var(--bg-elevated)]/90 hover:bg-[var(--bg-elevated)] border border-[var(--border-ornate)]/70 p-2 transition-colors cursor-pointer"
+                    >
+                      <div className="text-xs font-bold text-[var(--emerald-deep)] mb-0.5">
+                        {challengeLastRead.surah
+                          ? `سورة ${WARSH_SURAHS[challengeLastRead.surah - 1]?.nameAr ?? ''} — آية ${toArabicDigits(challengeLastRead.ayahNo ?? 1)}`
+                          : `الحزب ${toArabicDigits(challengeLastRead.hizb)}`}
+                      </div>
+                      {challengeLastRead.preview && (
+                        <p className="font-warsh text-sm text-[var(--ink-secondary)] truncate">
+                          {challengeLastRead.preview}...
+                        </p>
+                      )}
+                    </button>
+                  ) : (
+                    <p className="text-[0.72rem] text-[var(--ink-muted)] leading-relaxed">
+                      لم يُحدَّد بعد. المس أي آية في المصحف واختر «حفظ لتحدي 60 حزباً».
+                    </p>
+                  )}
+                </div>
+
+                {/* Ribbon 2: Regular Reading */}
+                <div className="rounded-xl border border-[var(--emerald-rich)]/35 bg-[var(--emerald-soft)]/45 p-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--emerald-deep)]">
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>آخر موضع في القراءة العادية</span>
+                    </span>
+                    {regularLastRead.ayahId && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-deep)] text-[#F4D992] text-[0.65rem] font-extrabold">
+                        الحزب {toArabicDigits(regularLastRead.hizb)}
+                      </span>
+                    )}
+                  </div>
+                  {regularLastRead.ayahId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToAyah(regularLastRead.hizb, regularLastRead.ayahId!);
+                        setShowBookmarks(false);
+                      }}
+                      className="w-full text-start rounded-lg bg-[var(--bg-elevated)]/90 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-2 transition-colors cursor-pointer"
+                    >
+                      <div className="text-xs font-bold text-[var(--emerald-deep)] mb-0.5">
+                        {regularLastRead.surah
+                          ? `سورة ${WARSH_SURAHS[regularLastRead.surah - 1]?.nameAr ?? ''} — آية ${toArabicDigits(regularLastRead.ayahNo ?? 1)}`
+                          : `الحزب ${toArabicDigits(regularLastRead.hizb)}`}
+                      </div>
+                      {regularLastRead.preview && (
+                        <p className="font-warsh text-sm text-[var(--ink-secondary)] truncate">
+                          {regularLastRead.preview}...
+                        </p>
+                      )}
+                    </button>
+                  ) : (
+                    <p className="text-[0.72rem] text-[var(--ink-muted)] leading-relaxed">
+                      لم يُحدَّد بعد. المس أي آية في المصحف واختر «حفظ للقراءة العادية».
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Manual Favorite Verses (Strictly separate from progress ribbons) */}
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-xs text-[var(--ink-secondary)]">آيات مميزة (المفضلة)</span>
+                  <span className="text-[0.68rem] text-[var(--ink-muted)]">
+                    {toArabicDigits(bookmarks.length)} آية
+                  </span>
+                </div>
+                {bookmarks.length === 0 ? (
+                  <p className="text-[0.72rem] text-[var(--ink-muted)] text-center py-2.5">
+                    لا توجد آيات مميزة بعد. تُضاف هنا فقط عند اختيار «آية مميزة» يدوياً.
+                  </p>
+                ) : (
+                  <ul className="space-y-2 max-h-48 overflow-y-auto">
+                    {bookmarks.map((bm) => {
+                      const surah = WARSH_SURAHS[bm.surah - 1];
+                      return (
+                        <li key={bm.ayahId}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onJumpToAyah(bm.hizb, bm.ayahId);
+                              setShowBookmarks(false);
+                            }}
+                            className="w-full text-start p-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--gold-soft)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between text-xs font-bold text-[var(--emerald-deep)] mb-0.5">
+                              <span>
+                                سورة {surah?.nameAr} — آية {toArabicDigits(bm.ayahNo)}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--gold-primary)] text-[0.65rem]">
+                                الحزب {toArabicDigits(bm.hizb)}
+                              </span>
+                            </div>
+                            <p className="font-warsh text-sm text-[var(--ink-secondary)] truncate">{bm.preview}...</p>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </div>
           )}
         </div>

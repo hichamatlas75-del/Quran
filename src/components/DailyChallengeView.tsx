@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { WARSH_HIZBS, WARSH_SURAHS } from '../data/warshMeta';
 import type { DailyChallengeLog, SyncStatus } from '../types/quran';
+import type { LastReadPosition } from '../hooks/useDailyChallenge';
 import { RubStarIcon, toArabicDigits } from './Ornaments';
 
 interface DailyChallengeViewProps {
@@ -34,6 +35,8 @@ interface DailyChallengeViewProps {
   };
   user: User | null;
   syncStatus: SyncStatus;
+  challengeLastRead: LastReadPosition | null;
+  onJumpToChallengeResume: () => void;
   onSignIn: () => void;
   onOpenHizb: (hizb: number) => void;
   onToggleHizbComplete: (hizb: number) => void;
@@ -45,6 +48,8 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
   stats,
   user,
   syncStatus,
+  challengeLastRead,
+  onJumpToChallengeResume,
   onSignIn,
   onOpenHizb,
   onToggleHizbComplete,
@@ -56,6 +61,9 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
     .map((s) => WARSH_SURAHS[s - 1]?.nameAr)
     .filter(Boolean)
     .join(' • ');
+
+  const savedChallengeSurah =
+    challengeLastRead?.surah ? WARSH_SURAHS[challengeLastRead.surah - 1]?.nameAr : undefined;
 
   // Circular progress SVG geometry
   const radius = 56;
@@ -179,10 +187,31 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               {stats.completedCount < 60 ? (
                 <>
+                  {challengeLastRead?.ayahId && (
+                    <button
+                      type="button"
+                      onClick={onJumpToChallengeResume}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#D4A843] hover:bg-[#E5BC5B] text-[#07291F] font-extrabold text-sm shadow-lg transition-transform hover:scale-[1.02] cursor-pointer"
+                    >
+                      <Flame className="w-4 h-4" />
+                      <span>
+                        متابعة من آخر آية في التحدي (الحزب {toArabicDigits(challengeLastRead.hizb)}
+                        {savedChallengeSurah && challengeLastRead.ayahNo
+                          ? ` • ${savedChallengeSurah} ${toArabicDigits(challengeLastRead.ayahNo)}`
+                          : ''}
+                        )
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => onOpenHizb(stats.suggestedHizb)}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#D4A843] hover:bg-[#E5BC5B] text-[#07291F] font-extrabold text-sm shadow-lg transition-transform hover:scale-[1.02] cursor-pointer"
+                    className={`inline-flex items-center gap-2 px-6 py-3 rounded-2xl font-extrabold text-sm transition-transform hover:scale-[1.02] cursor-pointer ${
+                      challengeLastRead?.ayahId
+                        ? 'bg-white/14 hover:bg-white/22 border border-[#E7C26B]/55 text-white'
+                        : 'bg-[#D4A843] hover:bg-[#E5BC5B] text-[#07291F] shadow-lg'
+                    }`}
                   >
                     <BookOpen className="w-4 h-4" />
                     <span>

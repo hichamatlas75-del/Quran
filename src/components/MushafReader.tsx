@@ -13,7 +13,8 @@ import {
   LayoutGrid,
   X,
   Image as ImageIcon,
-  Loader2
+  Loader2,
+  Flame
 } from 'lucide-react';
 import type { WarshAyah, ReaderSettings, WarshReciter } from '../types/quran';
 import { WARSH_HIZBS, WARSH_SURAHS, THUMN_LABELS } from '../data/warshMeta';
@@ -36,8 +37,10 @@ interface MushafReaderProps {
   isPlaying: boolean;
   reciter: WarshReciter;
   bookmarkSet: Set<number>;
-  savedResumeAyahId?: number;
-  savedResumeHizb?: number;
+  savedRegularAyahId?: number;
+  savedRegularHizb?: number;
+  savedChallengeAyahId?: number;
+  savedChallengeHizb?: number;
   isHizbCompleted: boolean;
   isSuggestedToday: boolean;
   chromeVisible: boolean;
@@ -46,12 +49,14 @@ interface MushafReaderProps {
   onToggleChrome: () => void;
   onHideChrome: () => void;
   onChangeHizb: (hizb: number) => void;
-  onJumpToResume: () => void;
+  onJumpToRegularResume: () => void;
+  onJumpToChallengeResume: () => void;
   onOpenHizbGrid: () => void;
   onPlayAyah: (ayah: WarshAyah) => void;
   onTogglePlay: () => void;
   onToggleBookmark: (ayah: WarshAyah) => void;
-  onSaveResumeAyah: (ayah: WarshAyah) => void;
+  onSaveRegularResumeAyah: (ayah: WarshAyah) => void;
+  onSaveChallengeResumeAyah: (ayah: WarshAyah) => void;
   onToggleHizbComplete: (hizb: number) => void;
 }
 
@@ -65,8 +70,10 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   isPlaying,
   reciter,
   bookmarkSet,
-  savedResumeAyahId,
-  savedResumeHizb,
+  savedRegularAyahId,
+  savedRegularHizb,
+  savedChallengeAyahId,
+  savedChallengeHizb,
   isHizbCompleted,
   isSuggestedToday,
   chromeVisible,
@@ -75,19 +82,21 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   onToggleChrome,
   onHideChrome,
   onChangeHizb,
-  onJumpToResume,
+  onJumpToRegularResume,
+  onJumpToChallengeResume,
   onOpenHizbGrid,
   onPlayAyah,
   onTogglePlay,
   onToggleBookmark,
-  onSaveResumeAyah,
+  onSaveRegularResumeAyah,
+  onSaveChallengeResumeAyah,
   onToggleHizbComplete
 }) => {
   const hizbMeta = WARSH_HIZBS[currentHizb - 1];
   const [selectedThumn, setSelectedThumn] = useState<number>(1);
   const [selectedAyah, setSelectedAyah] = useState<WarshAyah | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const [justSavedId, setJustSavedId] = useState<number | null>(null);
+  const [justSavedKind, setJustSavedKind] = useState<'challenge' | 'regular' | null>(null);
   const [sharingImageId, setSharingImageId] = useState<number | null>(null);
   const [sharedImageResult, setSharedImageResult] = useState<'shared' | 'downloaded' | null>(null);
   const [swipeFeedback, setSwipeFeedback] = useState<string | null>(null);
@@ -185,12 +194,13 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     onHideChrome();
   };
 
-  // Tapping an ayah NEVER triggers audio automatically! Opens choice menu: Play OR Save to continue reading later
+  // Tapping an ayah NEVER triggers audio automatically! Opens choice menu: Play, Challenge Ribbon, or Regular Ribbon
   const handleAyahTap = (e: React.MouseEvent, ayah: WarshAyah) => {
     e.stopPropagation();
     setShowOnboardingHint(false);
     setSelectedThumn(ayah.ti);
     setSharedImageResult(null);
+    setJustSavedKind(null);
     setSelectedAyah((prev) => (prev?.id === ayah.id ? null : ayah));
   };
 
@@ -241,13 +251,22 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     }
   };
 
-  const handleSaveForLater = (ayah: WarshAyah) => {
-    onSaveResumeAyah(ayah);
-    setJustSavedId(ayah.id);
-    setTimeout(() => {
-      setJustSavedId(null);
+  const handleSaveChallengeRibbon = (ayah: WarshAyah) => {
+    onSaveChallengeResumeAyah(ayah);
+    setJustSavedKind('challenge');
+    window.setTimeout(() => {
+      setJustSavedKind(null);
       setSelectedAyah(null);
-    }, 1100);
+    }, 1050);
+  };
+
+  const handleSaveRegularRibbon = (ayah: WarshAyah) => {
+    onSaveRegularResumeAyah(ayah);
+    setJustSavedKind('regular');
+    window.setTimeout(() => {
+      setJustSavedKind(null);
+      setSelectedAyah(null);
+    }, 1050);
   };
 
   const handlePlaySelected = (ayah: WarshAyah) => {
@@ -358,19 +377,38 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
-                {savedResumeAyahId && (
+                {savedChallengeAyahId && (
                   <button
                     type="button"
                     onClick={() => {
-                      onJumpToResume();
+                      onJumpToChallengeResume();
                       onHideChrome();
                     }}
-                    aria-label={`العودة إلى موضع الحفظ (الحزب ${savedResumeHizb ?? currentHizb})`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/14 hover:bg-white/22 border border-[#E7C26B]/45 text-[0.72rem] font-bold text-[#F4D992] cursor-pointer"
+                    aria-label={`العودة إلى آخر موضع في التحدي (الحزب ${savedChallengeHizb ?? currentHizb})`}
+                    title="آخر موضع في تحدي 60 حزباً"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#D4A843]/22 hover:bg-[#D4A843]/35 border border-[#E7C26B]/70 text-[0.72rem] font-extrabold text-[#F4D992] cursor-pointer"
+                  >
+                    <Flame className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">
+                      التحدي ({toArabicDigits(savedChallengeHizb ?? currentHizb)})
+                    </span>
+                  </button>
+                )}
+
+                {savedRegularAyahId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpToRegularResume();
+                      onHideChrome();
+                    }}
+                    aria-label={`العودة إلى آخر موضع في القراءة العادية (الحزب ${savedRegularHizb ?? currentHizb})`}
+                    title="آخر موضع في القراءة العادية"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/14 hover:bg-white/22 border border-emerald-300/50 text-[0.72rem] font-bold text-emerald-100 cursor-pointer"
                   >
                     <BookmarkCheck className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">
-                      موضع الحفظ{savedResumeHizb ? ` (${toArabicDigits(savedResumeHizb)})` : ''}
+                      قراءتي ({toArabicDigits(savedRegularHizb ?? currentHizb)})
                     </span>
                   </button>
                 )}
@@ -548,7 +586,8 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                         const thumnInfo = THUMN_LABELS[ayah.ti];
                         const isActiveAudio = activeAyahId === ayah.id && isPlaying;
                         const isSelected = selectedAyah?.id === ayah.id;
-                        const isResumeMark = savedResumeAyahId === ayah.id;
+                        const isChallengeMark = savedChallengeAyahId === ayah.id;
+                        const isRegularMark = savedRegularAyahId === ayah.id;
                         const isBookmarked = bookmarkSet.has(ayah.id);
 
                         return (
@@ -582,14 +621,22 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                                   : isSelected
                                     ? 'bg-[var(--gold-soft)] ring-1 ring-[var(--gold-primary)]/60'
                                     : ''
-                              } ${isResumeMark || isBookmarked ? 'ayah-inline-bookmarked' : ''}`}
+                              } ${isChallengeMark || isRegularMark || isBookmarked ? 'ayah-inline-bookmarked' : ''}`}
                             >
-                              {isResumeMark && (
+                              {isChallengeMark && (
+                                <span
+                                  className="inline-flex items-center align-middle me-1 px-1.5 py-0.5 rounded bg-[#D4A843] text-[#07291F] font-sans text-[0.6rem] font-extrabold select-none"
+                                  title="آخر موضع محفوظ في تحدي 60 حزباً"
+                                >
+                                  موضع التحدي
+                                </span>
+                              )}
+                              {isRegularMark && (
                                 <span
                                   className="inline-flex items-center align-middle me-1 px-1.5 py-0.5 rounded bg-[var(--emerald-deep)] text-[#F4D992] font-sans text-[0.6rem] font-bold select-none"
-                                  title="موضع متابعة القراءة المحفوظ"
+                                  title="آخر موضع محفوظ في القراءة العادية"
                                 >
-                                  موضع القراءة
+                                  القراءة العادية
                                 </span>
                               )}
                               {ayah.txt}
@@ -608,15 +655,15 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                       })}
                     </div>
                   ) : (
-                    /* MODE 2: Verse-by-Verse View (never auto-plays on tap — explicit Play & Save buttons!) */
+                    /* MODE 2: Verse-by-Verse View (never auto-plays on tap — explicit Play & Separate Ribbon Save buttons!) */
                     <div className="space-y-2.5 sm:space-y-3">
                       {seg.ayahs.map((ayah) => {
                         const isThumnStart =
                           ayah.id === hizbMeta.thumns[ayah.ti - 1]?.startAyahId;
                         const thumnInfo = THUMN_LABELS[ayah.ti];
                         const isActiveAudio = activeAyahId === ayah.id && isPlaying;
-                        const isResumeMark = savedResumeAyahId === ayah.id;
-                        const isBookmarked = bookmarkSet.has(ayah.id);
+                        const isChallengeMark = savedChallengeAyahId === ayah.id;
+                        const isRegularMark = savedRegularAyahId === ayah.id;
 
                         return (
                           <div
@@ -634,19 +681,26 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                             className={`rounded-2xl p-3.5 sm:p-5 border transition-all cursor-pointer ${
                               isActiveAudio
                                 ? 'bg-[var(--gold-soft)]/75 border-[var(--gold-primary)] shadow-md'
-                                : isResumeMark
-                                  ? 'bg-[var(--emerald-soft)]/45 border-[var(--emerald-rich)]/60'
-                                  : 'bg-[var(--bg-elevated)]/75 border-[var(--border-subtle)] hover:border-[var(--border-ornate)]'
+                                : isChallengeMark
+                                  ? 'bg-[var(--gold-soft)]/45 border-[#D4A843]/75'
+                                  : isRegularMark
+                                    ? 'bg-[var(--emerald-soft)]/45 border-[var(--emerald-rich)]/60'
+                                    : 'bg-[var(--bg-elevated)]/75 border-[var(--border-subtle)] hover:border-[var(--border-ornate)]'
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pb-2 border-b border-[var(--border-subtle)]/70">
-                              <div className="flex items-center gap-1.5 text-xs font-bold">
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
                                 <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald-deep)]">
                                   آية {toArabicDigits(ayah.a)}
                                 </span>
-                                {isResumeMark && (
+                                {isChallengeMark && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#D4A843] text-[#07291F] font-extrabold">
+                                    موضع التحدي
+                                  </span>
+                                )}
+                                {isRegularMark && (
                                   <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-deep)] text-[#F4D992]">
-                                    موضع القراءة
+                                    القراءة العادية
                                   </span>
                                 )}
                                 {settings.showThumnMarkers && isThumnStart && (
@@ -662,7 +716,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                               </div>
 
                               <div
-                                className="flex items-center gap-1.5"
+                                className="flex flex-wrap items-center gap-1.5"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <button
@@ -679,15 +733,29 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => onSaveResumeAyah(ayah)}
+                                  onClick={() => onSaveChallengeResumeAyah(ayah)}
                                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                                    isResumeMark || isBookmarked
-                                      ? 'bg-[var(--gold-soft)] border-[var(--gold-primary)] text-[var(--gold-primary)]'
-                                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--gold-primary)]'
+                                    isChallengeMark
+                                      ? 'bg-[#D4A843] border-[#D4A843] text-[#07291F]'
+                                      : 'bg-[var(--gold-soft)]/70 border-[var(--border-ornate)] text-[var(--gold-primary)] hover:bg-[#D4A843] hover:text-[#07291F]'
                                   }`}
+                                  title="حفظ آخر موضع لتحدي 60 حزباً (يستبدل موضع التحدي السابق فقط)"
                                 >
-                                  <Bookmark className="w-3.5 h-3.5" />
-                                  <span>{isResumeMark ? 'محفوظ ✓' : 'حفظ للمتابعة'}</span>
+                                  <Flame className="w-3.5 h-3.5" />
+                                  <span>{isChallengeMark ? 'التحدي ✓' : 'للتحدي'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onSaveRegularResumeAyah(ayah)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                                    isRegularMark
+                                      ? 'bg-[var(--emerald-deep)] border-[var(--emerald-deep)] text-[#F4D992]'
+                                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--emerald-deep)] hover:border-[var(--emerald-rich)]'
+                                  }`}
+                                  title="حفظ آخر موضع للقراءة العادية (يستبدل موضع القراءة العادية السابق فقط)"
+                                >
+                                  <BookmarkCheck className="w-3.5 h-3.5" />
+                                  <span>{isRegularMark ? 'قراءتي ✓' : 'لقراءتي'}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -800,12 +868,12 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            {/* Choice 1: Play Audio from this verse */}
+          <div className="space-y-2">
+            {/* Primary Audio Action: Play / Pause from this verse */}
             <button
               type="button"
               onClick={() => handlePlaySelected(selectedAyah)}
-              className="inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer transition-colors"
             >
               {isPlaying && activeAyahId === selectedAyah.id ? (
                 <>
@@ -815,33 +883,59 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
               ) : (
                 <>
                   <Play className="w-4 h-4 fill-current" />
-                  <span>تشغيل من الآية</span>
+                  <span>تشغيل التلاوة من هذه الآية</span>
                 </>
               )}
             </button>
 
-            {/* Choice 2: Save Verse to Continue Reading Later */}
-            <button
-              type="button"
-              onClick={() => handleSaveForLater(selectedAyah)}
-              className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl border text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
-                justSavedId === selectedAyah.id || savedResumeAyahId === selectedAyah.id
-                  ? 'bg-[var(--gold-primary)] text-[#07291F] border-[var(--gold-primary)]'
-                  : 'bg-[var(--gold-soft)] hover:bg-[var(--gold-primary)] hover:text-[#07291F] text-[var(--gold-primary)] border-[var(--border-ornate)]'
-              }`}
-            >
-              {justSavedId === selectedAyah.id ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>تم الحفظ للمتابعة ✓</span>
-                </>
-              ) : (
-                <>
-                  <BookmarkCheck className="w-4 h-4" />
-                  <span>حفظ لمتابعة القراءة</span>
-                </>
-              )}
-            </button>
+            {/* Two Strictly Separate Single-Ribbon Save Buttons */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleSaveChallengeRibbon(selectedAyah)}
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl border text-xs font-extrabold cursor-pointer transition-colors ${
+                  justSavedKind === 'challenge' || savedChallengeAyahId === selectedAyah.id
+                    ? 'bg-[#D4A843] text-[#07291F] border-[#D4A843]'
+                    : 'bg-[var(--gold-soft)] hover:bg-[#D4A843] hover:text-[#07291F] text-[var(--gold-primary)] border-[var(--border-ornate)]'
+                }`}
+                title="يحفظ آخر موضع لتحدي 60 حزباً فقط دون المساس بالقراءة العادية"
+              >
+                {justSavedKind === 'challenge' ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>تم حفظ موضع التحدي ✓</span>
+                  </>
+                ) : (
+                  <>
+                    <Flame className="w-4 h-4 shrink-0" />
+                    <span>حفظ لتحدي 60 حزباً</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSaveRegularRibbon(selectedAyah)}
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl border text-xs font-extrabold cursor-pointer transition-colors ${
+                  justSavedKind === 'regular' || savedRegularAyahId === selectedAyah.id
+                    ? 'bg-[var(--emerald-deep)] text-[#F4D992] border-[var(--emerald-deep)]'
+                    : 'bg-[var(--emerald-soft)] hover:bg-[var(--emerald-deep)] hover:text-[#F4D992] text-[var(--emerald-deep)] border-[var(--emerald-rich)]/35'
+                }`}
+                title="يحفظ آخر موضع للقراءة العادية فقط دون المساس بالتحدي"
+              >
+                {justSavedKind === 'regular' ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>تم حفظ القراءة العادية ✓</span>
+                  </>
+                ) : (
+                  <>
+                    <BookmarkCheck className="w-4 h-4 shrink-0" />
+                    <span>حفظ للقراءة العادية</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-[var(--border-subtle)]">
@@ -854,7 +948,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
               className="inline-flex items-center gap-1 text-xs font-bold text-[var(--emerald-deep)] hover:underline cursor-pointer"
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              <span>{chromeVisible ? 'إخفاء القائمة' : 'إظهار القائمة والمشغل'}</span>
+              <span>{chromeVisible ? 'إخفاء القائمة' : 'إظهار القائمة'}</span>
             </button>
 
             <div className="flex items-center gap-3">
@@ -888,7 +982,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                 className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ink-secondary)] hover:text-[var(--gold-primary)] cursor-pointer"
               >
                 <Bookmark className="w-3.5 h-3.5" />
-                <span>{bookmarkSet.has(selectedAyah.id) ? 'إزالة العلامة' : 'علامة'}</span>
+                <span>{bookmarkSet.has(selectedAyah.id) ? 'إزالة من المفضلة' : 'آية مميزة'}</span>
               </button>
 
               <button

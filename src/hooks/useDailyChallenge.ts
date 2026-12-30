@@ -77,6 +77,38 @@ export interface LastReadPosition {
   savedAt?: string;
 }
 
+const GUEST_RIBBONS_STORAGE_KEY = 'mushaf_ribbons_guest_v1';
+
+interface GuestRibbons {
+  regular: LastReadPosition;
+  challenge: LastReadPosition | null;
+}
+
+function loadGuestRibbons(): GuestRibbons {
+  try {
+    const raw = localStorage.getItem(GUEST_RIBBONS_STORAGE_KEY);
+    if (!raw) return { regular: { hizb: 1 }, challenge: null };
+    const parsed = JSON.parse(raw) as Partial<GuestRibbons>;
+    return {
+      regular: parsed.regular && typeof parsed.regular.hizb === 'number' ? parsed.regular : { hizb: 1 },
+      challenge:
+        parsed.challenge && typeof parsed.challenge.hizb === 'number' && parsed.challenge.ayahId
+          ? parsed.challenge
+          : null
+    };
+  } catch {
+    return { regular: { hizb: 1 }, challenge: null };
+  }
+}
+
+function saveGuestRibbons(regular: LastReadPosition, challenge: LastReadPosition | null) {
+  try {
+    localStorage.setItem(GUEST_RIBBONS_STORAGE_KEY, JSON.stringify({ regular, challenge }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface ReadingStateDoc {
   ownerId: string;
   completedHizbs: Record<string, { hizb: number; date: string; completedAt: string }>;
@@ -84,6 +116,7 @@ interface ReadingStateDoc {
   khatmasCompleted: number;
   startedAt: string;
   lastRead: LastReadPosition;
+  challengeLastRead?: LastReadPosition;
   settings: ReaderSettings;
   reciterId: string;
   updatedAt: string;
@@ -142,20 +175,27 @@ export function useDailyChallenge() {
   const [hasSyncError, setHasSyncError] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
 
+  const initialRibbons = useMemo(() => loadGuestRibbons(), []);
+
   const [challenge, setChallenge] = useState<DailyChallengeState>(DEFAULT_CHALLENGE);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
-  const [lastRead, setLastRead] = useState<LastReadPosition>({ hizb: 1 });
+  const [lastRead, setLastRead] = useState<LastReadPosition>(initialRibbons.regular);
+  const [challengeLastRead, setChallengeLastRead] = useState<LastReadPosition | null>(
+    initialRibbons.challenge
+  );
   const [settings, setSettings] = useState<ReaderSettings>(DEFAULT_SETTINGS);
   const [syncedReciterId, setSyncedReciterId] = useState<string>('omar-qazabri');
 
   const challengeRef = useRef(challenge);
   const lastReadRef = useRef(lastRead);
+  const challengeLastReadRef = useRef(challengeLastRead);
   const settingsRef = useRef(settings);
   const reciterIdRef = useRef(syncedReciterId);
   const bookmarksRef = useRef(bookmarks);
 
   challengeRef.current = challenge;
   lastReadRef.current = lastRead;
+  challengeLastReadRef.current = challengeLastRead;
   settingsRef.current = settings;
   reciterIdRef.current = syncedReciterId;
   bookmarksRef.current = bookmarks;
@@ -166,7 +206,8 @@ export function useDailyChallenge() {
       nextChallenge: DailyChallengeState,
       nextLastRead: LastReadPosition,
       nextSettings: ReaderSettings,
-      nextReciterId: string
+      nextReciterId: string,
+      nextChallengeLastRead: LastReadPosition | null = challengeLastReadRef.current
     ) => {
       const path = `readingState/${uid}`;
       setHasSyncError(false);
@@ -186,6 +227,10 @@ export function useDailyChallenge() {
         reciterId: String(nextReciterId || 'omar-qazabri').slice(0, 64),
         updatedAt: new Date().toISOString()
       };
+
+      if (nextChallengeLastRead && nextChallengeLastRead.ayahId) {
+        payload.challengeLastRead = sanitizeLastRead(nextChallengeLastRead);
+      }
 
       // Write immediately to Firestore IndexedDB queue; resolves once server confirms on reconnect
       setDoc(doc(db, 'readingState', uid), payload).catch((err) => {
@@ -217,7 +262,9 @@ export function useDailyChallenge() {
         setInitialLoaded(false);
         setChallenge(DEFAULT_CHALLENGE);
         setBookmarks([]);
-        setLastRead({ hizb: 1 });
+        const guest = loadGuestRibbons();
+        setLastRead(guest.regular);
+        setChallengeLastRead(guest.challenge);
         setSettings(DEFAULT_SETTINGS);
         return;
       }
@@ -258,6 +305,11 @@ export function useDailyChallenge() {
             if (data.lastRead && typeof data.lastRead.hizb === 'number') {
               setLastRead(data.lastRead);
             }
+            if (data.challengeLastRead && typeof data.challengeLastRead.hizb === 'number' && data.challengeLastRead.ayahId) {
+              setChallengeLastRead(data.challengeLastRead);
+            } else {
+              setChallengeLastRead(null);
+            }
             if (data.settings) {
               setSettings({
                 ...DEFAULT_SETTINGS,
@@ -274,7 +326,8 @@ export function useDailyChallenge() {
               challengeRef.current,
               lastReadRef.current,
               settingsRef.current,
-              reciterIdRef.current
+              reciterIdRef.current,
+              challengeLastReadRef.current
             );
           }
         },
@@ -407,12 +460,15 @@ export function useDailyChallenge() {
       startedAt: getLocalDateKey()
     };
     setChallenge(nextChallenge);
+    setChallengeLastRead(null);
+    saveGuestRibbons(lastReadRef.current, null);
     persistReadingState(
       activeUser.uid,
       nextChallenge,
       lastReadRef.current,
       settingsRef.current,
-      reciterIdRef.current
+      reciterIdRef.current,
+      null
     );
   }, [ensureSignedIn, persistReadingState]);
 
@@ -449,11 +505,9 @@ export function useDailyChallenge() {
     [ensureSignedIn]
   );
 
-  const saveResumeAyah = useCallback(
-    async (ayah: WarshAyah) => {
-      const activeUser = await ensureSignedIn();
-      if (!activeUser) return;
-
+  // Single-ribbon bookmark #1: Regular / free reading (always replaces previous regular position, never touches Challenge or Favorites!)
+  const saveRegularResumeAyah = useCallback(
+    (ayah: WarshAyah) => {
       const preview = ayah.txt.split(' ').slice(0, 7).join(' ').slice(0, 190);
       const nowIso = new Date().toISOString();
       const nextLastRead: LastReadPosition = {
@@ -465,36 +519,58 @@ export function useDailyChallenge() {
         savedAt: nowIso
       };
       setLastRead(nextLastRead);
+      saveGuestRibbons(nextLastRead, challengeLastReadRef.current);
 
-      persistReadingState(
-        activeUser.uid,
-        challengeRef.current,
-        nextLastRead,
-        settingsRef.current,
-        reciterIdRef.current
-      );
+      const uid = auth.currentUser?.uid;
+      if (uid) {
+        persistReadingState(
+          uid,
+          challengeRef.current,
+          nextLastRead,
+          settingsRef.current,
+          reciterIdRef.current,
+          challengeLastReadRef.current
+        );
+      }
+    },
+    [persistReadingState]
+  );
 
-      const docId = `${activeUser.uid}_${ayah.id}`;
-      setDoc(doc(db, 'bookmarks', docId), {
-        ownerId: activeUser.uid,
-        ayahId: ayah.id,
+  // Single-ribbon bookmark #2: 60-Hizb Challenge reading (always replaces previous challenge position, never touches Regular Reading or Favorites!)
+  const saveChallengeResumeAyah = useCallback(
+    (ayah: WarshAyah) => {
+      const preview = ayah.txt.split(' ').slice(0, 7).join(' ').slice(0, 190);
+      const nowIso = new Date().toISOString();
+      const nextChallengeLastRead: LastReadPosition = {
         hizb: ayah.h,
+        ayahId: ayah.id,
         surah: ayah.s,
         ayahNo: ayah.a,
         preview,
         savedAt: nowIso
-      }).catch((err) => {
-        setHasSyncError(true);
-        logFirestoreError(err, OperationType.WRITE, `bookmarks/${docId}`);
-      });
+      };
+      setChallengeLastRead(nextChallengeLastRead);
+      saveGuestRibbons(lastReadRef.current, nextChallengeLastRead);
+
+      const uid = auth.currentUser?.uid;
+      if (uid) {
+        persistReadingState(
+          uid,
+          challengeRef.current,
+          lastReadRef.current,
+          settingsRef.current,
+          reciterIdRef.current,
+          nextChallengeLastRead
+        );
+      }
     },
-    [ensureSignedIn, persistReadingState]
+    [persistReadingState]
   );
 
   const saveLastRead = useCallback(
     (hizb: number, ayahId?: number) => {
       const current = lastReadRef.current;
-      // Preserve an explicitly saved resume verse from another Hizb so browsing never corrupts موضع الحفظ
+      // Preserve an explicitly saved resume verse from another Hizb so browsing never corrupts saved ribbons
       if (!ayahId && current.ayahId) {
         return;
       }
@@ -502,13 +578,15 @@ export function useDailyChallenge() {
         ? { ...current, hizb, ayahId }
         : { hizb };
       setLastRead(nextLastRead);
+      saveGuestRibbons(nextLastRead, challengeLastReadRef.current);
       if (auth.currentUser) {
         persistReadingState(
           auth.currentUser.uid,
           challengeRef.current,
           nextLastRead,
           settingsRef.current,
-          reciterIdRef.current
+          reciterIdRef.current,
+          challengeLastReadRef.current
         );
       }
     },
@@ -525,7 +603,8 @@ export function useDailyChallenge() {
           challengeRef.current,
           lastReadRef.current,
           nextSettings,
-          reciterIdRef.current
+          reciterIdRef.current,
+          challengeLastReadRef.current
         );
       }
     },
@@ -541,7 +620,8 @@ export function useDailyChallenge() {
           challengeRef.current,
           lastReadRef.current,
           settingsRef.current,
-          reciterId
+          reciterId,
+          challengeLastReadRef.current
         );
       }
     },
@@ -627,12 +707,14 @@ export function useDailyChallenge() {
     bookmarks,
     bookmarkSet,
     lastRead,
+    challengeLastRead,
     settings,
     syncedReciterId,
     toggleHizbComplete,
     startNewKhatma,
     toggleBookmark,
-    saveResumeAyah,
+    saveRegularResumeAyah,
+    saveChallengeResumeAyah,
     saveLastRead,
     updateSettings,
     saveSyncedReciterId

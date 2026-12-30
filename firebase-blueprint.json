@@ -32,7 +32,11 @@
         },
         "lastRead": {
           "type": "object",
-          "description": "Saved resume-reading Hizb and optional exact ayah position"
+          "description": "Single latest resume position for regular/free Quran reading (Hizb and optional exact ayah position)"
+        },
+        "challengeLastRead": {
+          "type": "object",
+          "description": "Optional single latest resume position dedicated strictly to the 60-Hizb Daily Challenge (same shape as lastRead)"
         },
         "settings": {
           "type": "object",

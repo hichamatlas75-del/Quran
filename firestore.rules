@@ -10,7 +10,7 @@ rules_version = '2';
 //
 // 1. Collection: readingState
 //    Document ID: {userId} (Firebase Auth UID of the owner)
-//    Fields (all 9 required, strict schema via hasAll + hasOnly):
+//    Fields (9 required + 1 optional, strict schema via hasAll + hasOnly):
 //      - ownerId: string (1..128 chars, required, immutable, must equal {userId})
 //      - completedHizbs: map (0..60 entries, keys limited to '1'..'60')
 //      - activeDays: list of YYYY-MM-DD strings (0..3660 items, each 1..16 chars)
@@ -23,6 +23,7 @@ rules_version = '2';
 //          - ayahNo: int (1..285, optional)
 //          - preview: string (0..200 chars, optional)
 //          - savedAt: string (0..40 chars, optional)
+//      - challengeLastRead: map (optional, same schema as lastRead)
 //      - settings: map (required, all 4 fields required)
 //          - fontSizeRem: number (1.2..3.0, required)
 //          - readingMode: string ('mushaf' | 'verses', required)
@@ -187,6 +188,7 @@ service cloud.firestore {
           'khatmasCompleted',
           'startedAt',
           'lastRead',
+          'challengeLastRead',
           'settings',
           'reciterId',
           'updatedAt'
@@ -197,6 +199,7 @@ service cloud.firestore {
         && isValidIntRange(data.khatmasCompleted, 0, 1000)
         && isValidString(data.startedAt, 1, 16)
         && isValidLastRead(data.lastRead)
+        && (!('challengeLastRead' in data) || isValidLastRead(data.challengeLastRead))
         && isValidSettings(data.settings)
         && isValidString(data.reciterId, 1, 64)
         && isValidString(data.updatedAt, 1, 40);
