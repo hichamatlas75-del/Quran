@@ -154,21 +154,27 @@ export const Header: React.FC<HeaderProps> = ({
         تخطي إلى المحتوى الرئيسي
       </a>
 
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-5 py-2 flex items-center justify-between gap-2">
+      <div className="max-w-7xl mx-auto px-2 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Brand Emblem */}
         <button
           type="button"
           onClick={() => onSelectTab('reader')}
-          className="flex items-center gap-2 sm:gap-2.5 text-start group rounded-xl py-1 px-1 sm:px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer min-w-0 sm:shrink-0"
+          className="flex items-center gap-1.5 sm:gap-2.5 text-start group rounded-xl py-1 px-1 sm:px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer shrink-0"
         >
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#0E4E3B] to-[#07291F] border border-[#D4A843]/70 flex items-center justify-center text-[#F0CC78] shadow-sm shrink-0 group-hover:scale-105 transition-transform">
-            <RubStarIcon className="w-5 h-5 sm:w-6 sm:h-6" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#0E4E3B] to-[#07291F] border border-[#D4A843]/70 flex items-center justify-center text-[#F0CC78] shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+            <RubStarIcon className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
-          <div className="leading-tight min-w-0">
-            <span className="block font-amiri text-base sm:text-xl font-bold text-[var(--emerald-deep)] whitespace-nowrap truncate">
+          <div className="leading-tight">
+            <span className="block sm:hidden font-amiri text-base font-bold text-[var(--emerald-deep)] whitespace-nowrap">
+              مصحف ورش
+            </span>
+            <span className="hidden sm:block font-amiri text-xl font-bold text-[var(--emerald-deep)] whitespace-nowrap">
               المصحف المغربي
             </span>
-            <span className="block text-[0.65rem] sm:text-[0.72rem] font-semibold text-[var(--gold-primary)] whitespace-nowrap truncate">
+            <span className="block sm:hidden text-[0.65rem] font-semibold text-[var(--gold-primary)] whitespace-nowrap">
+              60 حزباً
+            </span>
+            <span className="hidden sm:block text-[0.72rem] font-semibold text-[var(--gold-primary)] whitespace-nowrap">
               رواية ورش عن نافع • 60 حزباً
             </span>
           </div>
@@ -235,7 +241,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="p-2 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            className="p-1.5 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
             aria-label="البحث في القرآن الكريم"
           >
             <Search className="w-4 h-4" />
@@ -250,7 +256,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             aria-expanded={showBookmarks}
             aria-label="العلامات المرجعية المحفوظة"
-            className={`relative p-2 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
+            className={`relative p-1.5 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
               showBookmarks
                 ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
@@ -258,7 +264,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Bookmark className="w-4 h-4" />
             {bookmarks.length > 0 && (
-              <span className="absolute -top-1 -start-1 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-[var(--gold-primary)] text-[#07291F] text-[0.65rem] font-extrabold flex items-center justify-center">
+              <span className="absolute -top-1 -start-1 min-w-[1.05rem] h-[1.05rem] px-1 rounded-full bg-[var(--gold-primary)] text-[#07291F] text-[0.62rem] font-extrabold flex items-center justify-center">
                 {toArabicDigits(bookmarks.length)}
               </span>
             )}
@@ -273,7 +279,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
             aria-expanded={showSettings}
             aria-label="إعدادات القراءة والخط"
-            className={`p-2 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
+            className={`p-1.5 sm:p-2.5 rounded-xl border transition-colors cursor-pointer ${
               showSettings
                 ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
@@ -289,7 +295,7 @@ export const Header: React.FC<HeaderProps> = ({
             )}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="p-2 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer inline-flex items-center justify-center"
+            className="p-1.5 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer inline-flex items-center justify-center"
             aria-label="مشاركة التطبيق عبر واتساب"
             title="مشاركة التطبيق عبر واتساب"
           >
@@ -312,7 +318,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="p-2 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--gold-primary)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            className="p-1.5 sm:p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--gold-primary)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
             aria-label={resolvedTheme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
           >
             {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -329,17 +335,17 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               aria-expanded={showAccount}
               aria-label="حسابك والمزامنة بين الأجهزة"
-              className="relative flex items-center gap-1.5 ps-1.5 pe-2 py-1 rounded-xl border border-[var(--emerald-rich)]/50 bg-[var(--emerald-soft)] text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+              className="relative flex items-center gap-1 sm:gap-1.5 ps-1 sm:ps-1.5 pe-1.5 sm:pe-2 py-0.5 sm:py-1 rounded-xl border border-[var(--emerald-rich)]/50 bg-[var(--emerald-soft)] text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
             >
               {user.photoURL ? (
                 <img
                   src={user.photoURL}
                   alt=""
                   referrerPolicy="no-referrer"
-                  className="w-7 h-7 rounded-lg object-cover border border-[var(--gold-primary)]/50"
+                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg object-cover border border-[var(--gold-primary)]/50"
                 />
               ) : (
-                <span className="w-7 h-7 rounded-lg bg-[var(--emerald-deep)] text-[#F4D992] text-xs font-extrabold flex items-center justify-center">
+                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[var(--emerald-deep)] text-[#F4D992] text-xs font-extrabold flex items-center justify-center">
                   {(user.displayName || user.email || 'م')[0].toUpperCase()}
                 </span>
               )}
