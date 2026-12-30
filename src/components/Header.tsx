@@ -1,0 +1,415 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  BookOpen,
+  LayoutGrid,
+  List,
+  Flame,
+  Search,
+  Sun,
+  Moon,
+  SlidersHorizontal,
+  Bookmark,
+  CheckCircle2,
+  Minus,
+  Plus
+} from 'lucide-react';
+import type { AppTab, BookmarkItem, ReaderSettings } from '../types/quran';
+import { RubStarIcon, toArabicDigits } from './Ornaments';
+import { WARSH_SURAHS } from '../data/warshMeta';
+
+interface HeaderProps {
+  activeTab: AppTab;
+  onSelectTab: (tab: AppTab) => void;
+  currentHizb: number;
+  streak: number;
+  isTodayDone: boolean;
+  completedCount: number;
+  resolvedTheme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  onOpenSearch: () => void;
+  settings: ReaderSettings;
+  onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
+  bookmarks: BookmarkItem[];
+  onJumpToAyah: (hizb: number, ayahId: number) => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  activeTab,
+  onSelectTab,
+  streak,
+  isTodayDone,
+  completedCount,
+  resolvedTheme,
+  onToggleTheme,
+  onOpenSearch,
+  settings,
+  onUpdateSettings,
+  bookmarks,
+  onJumpToAyah
+}) => {
+  const [showSettings, setShowSettings] = useState(false);
+  const [showBookmarks, setShowBookmarks] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setShowSettings(false);
+        setShowBookmarks(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSettings(false);
+        setShowBookmarks(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
+
+  const navItems: { id: AppTab; label: string; icon: React.ReactNode; badge?: string }[] = [
+    { id: 'reader', label: 'المصحف', icon: <BookOpen className="w-4 h-4" /> },
+    { id: 'hizbs', label: '٦٠ حزباً', icon: <LayoutGrid className="w-4 h-4" /> },
+    { id: 'surahs', label: 'السور', icon: <List className="w-4 h-4" /> },
+    {
+      id: 'challenge',
+      label: 'تحدي حزب يومياً',
+      icon: <Flame className="w-4 h-4" />,
+      badge: isTodayDone ? '✓' : `${toArabicDigits(completedCount)}/٦٠`
+    }
+  ];
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-[var(--border-ornate)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm">
+      <a
+        href="#main-content"
+        className="visually-hidden fixed top-2 start-2 z-50 rounded-lg bg-[var(--emerald-deep)] px-4 py-2 text-sm font-bold text-white"
+      >
+        تخطي إلى المحتوى الرئيسي
+      </a>
+
+      <div className="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+        {/* Brand Emblem */}
+        <button
+          type="button"
+          onClick={() => onSelectTab('reader')}
+          className="flex items-center gap-2.5 text-start group rounded-xl py-1 px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer"
+        >
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0E4E3B] to-[#07291F] border border-[#D4A843]/70 flex items-center justify-center text-[#F0CC78] shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+            <RubStarIcon className="w-6 h-6" />
+          </div>
+          <div className="leading-tight">
+            <span className="block font-amiri text-lg sm:text-xl font-bold text-[var(--emerald-deep)]">
+              المصحف المغربي
+            </span>
+            <span className="block text-[0.72rem] font-semibold text-[var(--gold-primary)]">
+              رواية ورش عن نافع • ٦٠ حزباً
+            </span>
+          </div>
+        </button>
+
+        {/* Desktop Primary Navigation */}
+        <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-1 bg-[var(--bg-subtle)]/75 p-1 rounded-xl border border-[var(--border-subtle)]">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-bold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[var(--emerald-deep)] text-[#FFF9EC] shadow-sm'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]/80'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {item.badge && (
+                  <span
+                    className={`text-[0.7rem] px-1.5 py-0.5 rounded-full font-bold ${
+                      active
+                        ? 'bg-[#D4A843] text-[#07291F]'
+                        : isTodayDone
+                          ? 'bg-emerald-600/20 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-[var(--gold-soft)] text-[var(--gold-primary)]'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Utility Controls */}
+        <div className="flex items-center gap-1.5 relative" ref={popoverRef}>
+          {/* Streak Quick Pill */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('challenge')}
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+              isTodayDone
+                ? 'bg-[var(--emerald-soft)] border-[var(--emerald-rich)]/40 text-[var(--emerald-deep)]'
+                : 'bg-[var(--gold-soft)] border-[var(--border-ornate)] text-[var(--gold-primary)]'
+            }`}
+            aria-label={`تحدي حزب كل يوم: سلسلة ${streak} أيام`}
+          >
+            {isTodayDone ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--emerald-rich)]" />
+            ) : (
+              <Flame className="w-3.5 h-3.5" />
+            )}
+            <span>{toArabicDigits(streak)} يوم</span>
+          </button>
+
+          {/* Search Button */}
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            aria-label="البحث في القرآن الكريم"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
+          {/* Bookmarks Popover Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowBookmarks((v) => !v);
+              setShowSettings(false);
+            }}
+            aria-expanded={showBookmarks}
+            aria-label="العلامات المرجعية المحفوظة"
+            className={`relative p-2.5 rounded-xl border transition-colors cursor-pointer ${
+              showBookmarks
+                ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
+            }`}
+          >
+            <Bookmark className="w-4 h-4" />
+            {bookmarks.length > 0 && (
+              <span className="absolute -top-1 -start-1 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-[var(--gold-primary)] text-[#07291F] text-[0.65rem] font-extrabold flex items-center justify-center">
+                {toArabicDigits(bookmarks.length)}
+              </span>
+            )}
+          </button>
+
+          {/* Typography & Display Settings Popover */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowSettings((v) => !v);
+              setShowBookmarks(false);
+            }}
+            aria-expanded={showSettings}
+            aria-label="إعدادات القراءة والخط"
+            className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
+              showSettings
+                ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] hover:border-[var(--gold-primary)]'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+
+          {/* Light/Dark Theme Toggle */}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--gold-primary)] hover:border-[var(--gold-primary)] transition-colors cursor-pointer"
+            aria-label={resolvedTheme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
+          >
+            {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {/* Settings Popover Panel */}
+          {showSettings && (
+            <div className="absolute top-full end-0 mt-2 w-72 sm:w-80 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-ornate)] shadow-2xl p-4 z-50 space-y-4">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+                <span className="font-bold text-sm text-[var(--emerald-deep)]">إعدادات المصحف</span>
+                <span className="text-xs text-[var(--ink-muted)]">خط ورش العثماني</span>
+              </div>
+
+              {/* Font Size Control */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[var(--ink-secondary)]">
+                  <span>حجم الخط القرآني</span>
+                  <span>{Math.round((settings.fontSizeRem / 1.95) * 100)}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        fontSizeRem: Math.max(1.4, Number((settings.fontSizeRem - 0.15).toFixed(2)))
+                      })
+                    }
+                    className="p-2 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--gold-soft)] text-[var(--ink-primary)] cursor-pointer"
+                    aria-label="تصغير الخط"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="range"
+                    min={1.4}
+                    max={2.75}
+                    step={0.05}
+                    value={settings.fontSizeRem}
+                    onChange={(e) => onUpdateSettings({ fontSizeRem: Number(e.target.value) })}
+                    className="flex-1"
+                    aria-label="تعديل حجم الخط"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        fontSizeRem: Math.min(2.75, Number((settings.fontSizeRem + 0.15).toFixed(2)))
+                      })
+                    }
+                    className="p-2 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--gold-soft)] text-[var(--ink-primary)] cursor-pointer"
+                    aria-label="تكبير الخط"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Reading Layout Mode */}
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-[var(--ink-secondary)]">نمط العرض</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ readingMode: 'mushaf' })}
+                    aria-pressed={settings.readingMode === 'mushaf'}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      settings.readingMode === 'mushaf'
+                        ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    صفحة مصحف متصلة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ readingMode: 'verses' })}
+                    aria-pressed={settings.readingMode === 'verses'}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      settings.readingMode === 'verses'
+                        ? 'bg-[var(--emerald-deep)] text-white border-[var(--emerald-deep)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    آية بآية مفصلة
+                  </button>
+                </div>
+              </div>
+
+              {/* Checkboxes */}
+              <div className="space-y-2.5 pt-1 border-t border-[var(--border-subtle)]">
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer">
+                  <span>إظهار علامات الأثمان والأرباع (۞)</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.showThumnMarkers}
+                    onChange={(e) => onUpdateSettings({ showThumnMarkers: e.target.checked })}
+                    className="w-4 h-4 rounded"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer">
+                  <span>تمرير تلقائي مع التلاوة المتزامنة</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.autoScrollAudio}
+                    onChange={(e) => onUpdateSettings({ autoScrollAudio: e.target.checked })}
+                    className="w-4 h-4 rounded"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Bookmarks Popover Panel */}
+          {showBookmarks && (
+            <div className="absolute top-full end-0 mt-2 w-80 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-ornate)] shadow-2xl p-4 z-50">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 mb-3">
+                <span className="font-bold text-sm text-[var(--emerald-deep)]">العلامات المرجعية</span>
+                <span className="text-xs text-[var(--ink-muted)]">{toArabicDigits(bookmarks.length)} محفوظة</span>
+              </div>
+              {bookmarks.length === 0 ? (
+                <p className="text-xs text-[var(--ink-muted)] text-center py-5">
+                  لا توجد علامات محفوظة بعد. اضغط على أي آية داخل المصحف لحفظ موضع قراءتك.
+                </p>
+              ) : (
+                <ul className="space-y-2 max-h-72 overflow-y-auto">
+                  {bookmarks.map((bm) => {
+                    const surah = WARSH_SURAHS[bm.surah - 1];
+                    return (
+                      <li key={bm.ayahId}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onJumpToAyah(bm.hizb, bm.ayahId);
+                            setShowBookmarks(false);
+                          }}
+                          className="w-full text-start p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--gold-soft)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between text-xs font-bold text-[var(--emerald-deep)] mb-1">
+                            <span>
+                              سورة {surah?.nameAr} — آية {toArabicDigits(bm.ayahNo)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--gold-primary)]">
+                              الحزب {toArabicDigits(bm.hizb)}
+                            </span>
+                          </div>
+                          <p className="font-warsh text-sm text-[var(--ink-secondary)] truncate">{bm.preview}...</p>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Bottom-of-Header Navigation Strip */}
+      <nav
+        aria-label="التنقل للهاتف"
+        className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[0.72rem] font-bold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[var(--emerald-deep)] text-[#FFF9EC]'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                {item.icon}
+                <span className="truncate max-w-full">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </header>
+  );
+};

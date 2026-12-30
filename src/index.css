@@ -1,0 +1,284 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'KFGQPC Warsh';
+  src: url('/fonts/warsh.10.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Light (Moroccan Cream Parchment) & Dark (Midnight Emerald) Palette Tokens */
+  --bg-canvas-light: #f4ece0;
+  --bg-canvas-dark: #091410;
+  --bg-surface-light: #fdf9f1;
+  --bg-surface-dark: #10201b;
+  --bg-elevated-light: #ffffff;
+  --bg-elevated-dark: #152b24;
+  --bg-subtle-light: #efe4d2;
+  --bg-subtle-dark: #1a332b;
+
+  --ink-primary-light: #1e1913;
+  --ink-primary-dark: #f2eadb;
+  --ink-secondary-light: #5c5040;
+  --ink-secondary-dark: #b6aa96;
+  --ink-muted-light: #837460;
+  --ink-muted-dark: #87998f;
+
+  --emerald-deep-light: #0b4232;
+  --emerald-deep-dark: #1b7459;
+  --emerald-rich-light: #125c46;
+  --emerald-rich-dark: #259170;
+  --emerald-soft-light: #e5f2ec;
+  --emerald-soft-dark: #143329;
+
+  --gold-primary-light: #b58328;
+  --gold-primary-dark: #dfb458;
+  --gold-bright-light: #d4a644;
+  --gold-bright-dark: #f0cc78;
+  --gold-soft-light: #f7edd6;
+  --gold-soft-dark: #2d2616;
+
+  --border-ornate-light: #dcc79e;
+  --border-ornate-dark: #2c473d;
+  --border-subtle-light: #e7dbc6;
+  --border-subtle-dark: #1f3930;
+
+  /* Default light tokens with prefers-color-scheme fallback */
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --ink-primary: var(--ink-primary-light);
+  --ink-secondary: var(--ink-secondary-light);
+  --ink-muted: var(--ink-muted-light);
+  --emerald-deep: var(--emerald-deep-light);
+  --emerald-rich: var(--emerald-rich-light);
+  --emerald-soft: var(--emerald-soft-light);
+  --gold-primary: var(--gold-primary-light);
+  --gold-bright: var(--gold-bright-light);
+  --gold-soft: var(--gold-soft-light);
+  --border-ornate: var(--border-ornate-light);
+  --border-subtle: var(--border-subtle-light);
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: var(--bg-canvas-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-elevated: var(--bg-elevated-dark);
+    --bg-subtle: var(--bg-subtle-dark);
+    --ink-primary: var(--ink-primary-dark);
+    --ink-secondary: var(--ink-secondary-dark);
+    --ink-muted: var(--ink-muted-dark);
+    --emerald-deep: var(--emerald-deep-dark);
+    --emerald-rich: var(--emerald-rich-dark);
+    --emerald-soft: var(--emerald-soft-dark);
+    --gold-primary: var(--gold-primary-dark);
+    --gold-bright: var(--gold-bright-dark);
+    --gold-soft: var(--gold-soft-dark);
+    --border-ornate: var(--border-ornate-dark);
+    --border-subtle: var(--border-subtle-dark);
+  }
+}
+
+/* Reflect explicit meta color-scheme override into CSS cascade */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --bg-canvas: var(--bg-canvas-dark);
+  --bg-surface: var(--bg-surface-dark);
+  --bg-elevated: var(--bg-elevated-dark);
+  --bg-subtle: var(--bg-subtle-dark);
+  --ink-primary: var(--ink-primary-dark);
+  --ink-secondary: var(--ink-secondary-dark);
+  --ink-muted: var(--ink-muted-dark);
+  --emerald-deep: var(--emerald-deep-dark);
+  --emerald-rich: var(--emerald-rich-dark);
+  --emerald-soft: var(--emerald-soft-dark);
+  --gold-primary: var(--gold-primary-dark);
+  --gold-bright: var(--gold-bright-dark);
+  --gold-soft: var(--gold-soft-dark);
+  --border-ornate: var(--border-ornate-dark);
+  --border-subtle: var(--border-subtle-dark);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --ink-primary: var(--ink-primary-light);
+  --ink-secondary: var(--ink-secondary-light);
+  --ink-muted: var(--ink-muted-light);
+  --emerald-deep: var(--emerald-deep-light);
+  --emerald-rich: var(--emerald-rich-light);
+  --emerald-soft: var(--emerald-soft-light);
+  --gold-primary: var(--gold-primary-light);
+  --gold-bright: var(--gold-bright-light);
+  --gold-soft: var(--gold-soft-light);
+  --border-ornate: var(--border-ornate-light);
+  --border-subtle: var(--border-subtle-light);
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
+    --ink-primary: light-dark(var(--ink-primary-light), var(--ink-primary-dark));
+    --ink-secondary: light-dark(var(--ink-secondary-light), var(--ink-secondary-dark));
+    --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
+    --emerald-deep: light-dark(var(--emerald-deep-light), var(--emerald-deep-dark));
+    --emerald-rich: light-dark(var(--emerald-rich-light), var(--emerald-rich-dark));
+    --emerald-soft: light-dark(var(--emerald-soft-light), var(--emerald-soft-dark));
+    --gold-primary: light-dark(var(--gold-primary-light), var(--gold-primary-dark));
+    --gold-bright: light-dark(var(--gold-bright-light), var(--gold-bright-dark));
+    --gold-soft: light-dark(var(--gold-soft-light), var(--gold-soft-dark));
+    --border-ornate: light-dark(var(--border-ornate-light), var(--border-ornate-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+  }
+}
+
+html {
+  accent-color: var(--emerald-rich);
+  scrollbar-color: var(--gold-primary) var(--bg-subtle);
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  line-height: 1.6;
+  text-align: start;
+  min-height: 100svh;
+  /* Subtle Moroccan Zellige geometric background texture */
+  background-image:
+    radial-gradient(circle at 15% 10%, color-mix(in srgb, var(--gold-primary) 7%, transparent), transparent 40%),
+    radial-gradient(circle at 85% 90%, color-mix(in srgb, var(--emerald-deep) 8%, transparent), transparent 45%),
+    url("data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23b58328' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M32 4 L40 24 L60 32 L40 40 L32 60 L24 40 L4 32 L24 24 Z'/%3E%3Crect x='22' y='22' width='20' height='20' transform='rotate(45 32 32)'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.font-amiri {
+  font-family: 'Amiri', 'Traditional Arabic', serif;
+}
+
+.font-warsh {
+  font-family: 'KFGQPC Warsh', 'Amiri', 'Scheherazade New', serif;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Ornamental Moroccan Mushaf Page Frame */
+.mushaf-page {
+  background-color: var(--bg-surface);
+  border: 2px solid var(--border-ornate);
+  box-shadow:
+    0 20px 50px -20px color-mix(in srgb, #000 22%, transparent),
+    inset 0 0 0 6px var(--bg-surface),
+    inset 0 0 0 7.5px color-mix(in srgb, var(--gold-primary) 42%, transparent);
+}
+
+/* Illuminated Andalusian Surah Banner */
+.surah-cartouche {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--emerald-deep) 92%, #000 8%) 0%,
+    var(--emerald-deep) 50%,
+    color-mix(in srgb, var(--emerald-deep) 92%, #000 8%) 100%
+  );
+  border: 1.5px solid var(--gold-bright);
+  box-shadow:
+    inset 0 0 0 3px color-mix(in srgb, var(--gold-bright) 28%, transparent),
+    0 8px 22px -12px rgba(0, 0, 0, 0.35);
+}
+
+/* Illuminated Ayah Hover & Active Recitation Glow */
+.ayah-inline {
+  border-radius: 0.45rem;
+  padding-inline: 0.18rem;
+  padding-block: 0.08rem;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+  cursor: pointer;
+}
+
+.ayah-inline:hover {
+  background-color: color-mix(in srgb, var(--gold-primary) 14%, transparent);
+}
+
+.ayah-inline-active {
+  background-color: color-mix(in srgb, var(--gold-primary) 24%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold-primary) 45%, transparent);
+}
+
+.ayah-inline-bookmarked {
+  background-color: color-mix(in srgb, var(--emerald-rich) 14%, transparent);
+  border-bottom: 2px dotted var(--emerald-rich);
+}
+
+/* Accessible Focus Indicators */
+:focus-visible {
+  outline: 2.5px solid var(--gold-primary);
+  outline-offset: 2px;
+}
+
+/* Native Modal Dialog Backdrop */
+dialog.andalusian-dialog {
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-width: min(44rem, calc(100vw - 1.5rem));
+  width: 100%;
+  margin: auto;
+  color: var(--ink-primary);
+}
+
+dialog.andalusian-dialog::backdrop {
+  background: rgba(6, 18, 14, 0.68);
+  backdrop-filter: blur(6px);
+}
+
+/* Visually hidden accessibility utility */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Subtle golden pulse for Today's Challenge Hizb */
+@keyframes gold-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold-primary) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--gold-primary) 0%, transparent);
+  }
+}
+
+.today-hizb-pulse {
+  animation: gold-pulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-hizb-pulse {
+    animation: none;
+  }
+}
