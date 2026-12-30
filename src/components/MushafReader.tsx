@@ -5,14 +5,12 @@ import {
   Play,
   Pause,
   Bookmark,
+  BookmarkCheck,
   Copy,
   Check,
   CheckCircle2,
   Sparkles,
-  Volume2,
   LayoutGrid,
-  Maximize2,
-  Minimize2,
   X
 } from 'lucide-react';
 import type { WarshAyah, ReaderSettings, WarshReciter } from '../types/quran';
@@ -35,18 +33,23 @@ interface MushafReaderProps {
   isPlaying: boolean;
   reciter: WarshReciter;
   bookmarkSet: Set<number>;
+  savedResumeAyahId?: number;
+  savedResumeHizb?: number;
   isHizbCompleted: boolean;
   isSuggestedToday: boolean;
-  focusMode: boolean;
+  chromeVisible: boolean;
   targetAyahId: number | null;
   onClearTargetAyah: () => void;
+  onToggleChrome: () => void;
+  onHideChrome: () => void;
   onChangeHizb: (hizb: number) => void;
+  onJumpToResume: () => void;
   onOpenHizbGrid: () => void;
   onPlayAyah: (ayah: WarshAyah) => void;
   onTogglePlay: () => void;
   onToggleBookmark: (ayah: WarshAyah) => void;
+  onSaveResumeAyah: (ayah: WarshAyah) => void;
   onToggleHizbComplete: (hizb: number) => void;
-  onToggleFocusMode: () => void;
 }
 
 export const MushafReader: React.FC<MushafReaderProps> = ({
@@ -59,62 +62,72 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   isPlaying,
   reciter,
   bookmarkSet,
+  savedResumeAyahId,
+  savedResumeHizb,
   isHizbCompleted,
   isSuggestedToday,
-  focusMode,
+  chromeVisible,
   targetAyahId,
   onClearTargetAyah,
+  onToggleChrome,
+  onHideChrome,
   onChangeHizb,
+  onJumpToResume,
   onOpenHizbGrid,
   onPlayAyah,
   onTogglePlay,
   onToggleBookmark,
-  onToggleHizbComplete,
-  onToggleFocusMode
+  onSaveResumeAyah,
+  onToggleHizbComplete
 }) => {
   const hizbMeta = WARSH_HIZBS[currentHizb - 1];
   const [selectedThumn, setSelectedThumn] = useState<number>(1);
   const [selectedAyah, setSelectedAyah] = useState<WarshAyah | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [justSavedId, setJustSavedId] = useState<number | null>(null);
+  const [showOnboardingHint, setShowOnboardingHint] = useState<boolean>(true);
   const ayahRefs = useRef<Map<number, HTMLElement>>(new Map());
   const thumnRefs = useRef<Map<number, HTMLElement>>(new Map());
 
-  // Reset selected thumn when changing hizb
+  // Gentle 4-second auto-fading hint once per session so user immediately knows screen-tap reveals menus
+  useEffect(() => {
+    const timer = setTimeout(() => setShowOnboardingHint(false), 4000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Reset selected thumn & verse popup when changing hizb
   useEffect(() => {
     setSelectedThumn(1);
     setSelectedAyah(null);
   }, [currentHizb]);
 
-  // Auto-scroll to targeted ayah (from search/bookmarks/surah jump)
+  // Auto-scroll to targeted ayah (saved resume position, search, or bookmark jump)
   useEffect(() => {
     if (!targetAyahId || ayahs.length === 0) return;
     const el = ayahRefs.current.get(targetAyahId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       const found = ayahs.find((a) => a.id === targetAyahId);
-      if (found) {
-        setSelectedAyah(found);
-        setSelectedThumn(found.ti);
-      }
+      if (found) setSelectedThumn(found.ti);
       onClearTargetAyah();
     }
   }, [targetAyahId, ayahs, onClearTargetAyah]);
 
-  // Smart non-jitter auto-scroll when synchronized audio advances to next ayah
+  // Smart non-jitter auto-scroll when synchronized audio advances
   useEffect(() => {
     if (!activeAyahId || !settings.autoScrollAudio) return;
     const el = ayahRefs.current.get(activeAyahId);
     if (el) {
       const rect = el.getBoundingClientRect();
-      const topSafe = focusMode ? 60 : 120;
-      const bottomSafe = window.innerHeight - 135;
+      const topSafe = chromeVisible ? 140 : 48;
+      const bottomSafe = window.innerHeight - 90;
       if (rect.top < topSafe || rect.bottom > bottomSafe) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
     const found = ayahs.find((a) => a.id === activeAyahId);
     if (found) setSelectedThumn(found.ti);
-  }, [activeAyahId, settings.autoScrollAudio, ayahs, focusMode]);
+  }, [activeAyahId, settings.autoScrollAudio, ayahs, chromeVisible]);
 
   const surahNamesLabel = useMemo(() => {
     return hizbMeta.surahs
@@ -156,15 +169,43 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    onHideChrome();
   };
 
-  const handleAyahTap = (ayah: WarshAyah) => {
-    setSelectedAyah(ayah);
+  // Tapping an ayah NEVER triggers audio automatically! Opens choice menu: Play OR Save to continue reading later
+  const handleAyahTap = (e: React.MouseEvent, ayah: WarshAyah) => {
+    e.stopPropagation();
+    setShowOnboardingHint(false);
     setSelectedThumn(ayah.ti);
-    // Instant audio-text sync on tap!
-    if (settings.tapToPlay || isPlaying) {
+    setSelectedAyah((prev) => (prev?.id === ayah.id ? null : ayah));
+  };
+
+  // Tapping empty space on the Mushaf page closes any open verse popup first, else toggles Header + Audio button!
+  const handleSurfaceTap = () => {
+    setShowOnboardingHint(false);
+    if (selectedAyah) {
+      setSelectedAyah(null);
+      return;
+    }
+    onToggleChrome();
+  };
+
+  const handleSaveForLater = (ayah: WarshAyah) => {
+    onSaveResumeAyah(ayah);
+    setJustSavedId(ayah.id);
+    setTimeout(() => {
+      setJustSavedId(null);
+      setSelectedAyah(null);
+    }, 1100);
+  };
+
+  const handlePlaySelected = (ayah: WarshAyah) => {
+    if (isPlaying && activeAyahId === ayah.id) {
+      onTogglePlay();
+    } else {
       onPlayAyah(ayah);
     }
+    setSelectedAyah(null);
   };
 
   const handleCopyAyah = async (ayah: WarshAyah) => {
@@ -173,7 +214,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
     try {
       await navigator.clipboard.writeText(copyText);
       setCopiedId(ayah.id);
-      setTimeout(() => setCopiedId(null), 1800);
+      setTimeout(() => setCopiedId(null), 1600);
     } catch {
       // Ignore clipboard failures
     }
@@ -184,152 +225,135 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   } as React.CSSProperties;
 
   return (
-    <div className="space-y-3 sm:space-y-5">
-      {/* Compact Focus Mode Floating Exit Pill */}
-      {focusMode && (
-        <div className="sticky top-2 z-30 flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-ornate)] shadow-md">
-          <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--emerald-deep)]">
-            <RubStarIcon className="w-4 h-4 text-[var(--gold-primary)]" />
-            <span>
-              الحزب {toArabicDigits(currentHizb)} / 60 • {surahNamesLabel}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => currentHizb > 1 && onChangeHizb(currentHizb - 1)}
-              disabled={currentHizb <= 1}
-              className="p-1.5 rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-primary)] disabled:opacity-35 cursor-pointer"
-              aria-label="الحزب السابق"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => currentHizb < 60 && onChangeHizb(currentHizb + 1)}
-              disabled={currentHizb >= 60}
-              className="p-1.5 rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-primary)] disabled:opacity-35 cursor-pointer"
-              aria-label="الحزب التالي"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFocusMode}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--emerald-deep)] text-white text-xs font-bold cursor-pointer"
-            >
-              <Minimize2 className="w-3.5 h-3.5" />
-              <span>خروج</span>
-            </button>
-          </div>
+    <div className="space-y-3">
+      {/* Gentle 4s auto-fading hint so first-time readers know tap-screen = menu, tap-verse = Play/Save */}
+      {showOnboardingHint && !chromeVisible && !selectedAyah && (
+        <div
+          className="fixed top-3 inset-x-0 z-30 flex justify-center px-4 pointer-events-none"
+          aria-live="polite"
+        >
+          <span className="px-3.5 py-1.5 rounded-full bg-[#0B4232]/90 text-[#FFF8EA] border border-[#D4A843]/70 text-[0.72rem] font-bold shadow-lg backdrop-blur-md">
+            المس الصفحة لإظهار القائمة • المس أي آية للتشغيل أو الحفظ
+          </span>
         </div>
       )}
 
-      {/* Illuminated Hizb Control & Navigation Card (hidden in Focus Mode) */}
-      {!focusMode && (
-        <section className="rounded-2xl sm:rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] shadow-md overflow-hidden">
-          {/* Emerald-Gold Top Strip */}
-          <div className="bg-gradient-to-l from-[#0B4232] via-[#0F523E] to-[#083024] text-[#FFF8EA] px-3.5 sm:px-6 py-3 sm:py-4 border-b border-[#D4A843]/50">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-              <div className="flex items-center gap-2.5 sm:gap-3">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-[#D4A843]/15 border border-[#E7C26B]/60 flex flex-col items-center justify-center text-[#F4D992] shrink-0">
-                  <span className="text-[0.58rem] sm:text-[0.65rem] font-bold leading-none opacity-85">الحزب</span>
-                  <span className="font-amiri text-lg sm:text-xl font-bold leading-tight">
+      {/* OVERLAY HIZB & 8-THUMN BAR (Appears ONLY when user taps screen to reveal chrome — never shifts Quran text!) */}
+      <div
+        aria-hidden={!chromeVisible}
+        onClick={(e) => e.stopPropagation()}
+        className={`fixed top-[6.35rem] md:top-[4.1rem] inset-x-0 z-30 px-2 sm:px-5 transition-all duration-300 ease-out ${
+          chromeVisible
+            ? 'translate-y-0 opacity-100'
+            : '-translate-y-6 opacity-0 pointer-events-none'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-ornate)] shadow-xl overflow-hidden">
+          {/* Compact Emerald-Gold Hizb Strip */}
+          <div className="bg-gradient-to-l from-[#0B4232] via-[#0F523E] to-[#083024] text-[#FFF8EA] px-3 sm:px-5 py-2.5 border-b border-[#D4A843]/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#D4A843]/18 border border-[#E7C26B]/60 flex flex-col items-center justify-center text-[#F4D992] shrink-0">
+                  <span className="font-amiri text-base font-bold leading-none">
                     {toArabicDigits(currentHizb)}
                   </span>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <h1 className="font-amiri text-lg sm:text-2xl font-bold text-white leading-tight">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-amiri text-base sm:text-lg font-bold text-white leading-tight">
                       الحزب {toArabicDigits(currentHizb)} من 60
-                    </h1>
-                    <span className="text-[0.68rem] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-white/12 border border-[#E7C26B]/40 text-[#F4D992]">
+                    </span>
+                    <span className="text-[0.68rem] font-bold px-2 py-0.5 rounded-full bg-white/12 text-[#F4D992]">
                       الجزء {toArabicDigits(hizbMeta.juz)}
                     </span>
                     {isSuggestedToday && !isHizbCompleted && (
-                      <span className="inline-flex items-center gap-1 text-[0.68rem] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-[#D4A843] text-[#07291F]">
+                      <span className="inline-flex items-center gap-0.5 text-[0.66rem] font-bold px-2 py-0.5 rounded-full bg-[#D4A843] text-[#07291F]">
                         <Sparkles className="w-3 h-3" />
                         ورد اليوم
                       </span>
                     )}
                   </div>
-                  <p className="text-[0.72rem] sm:text-sm text-[#E5DFD0]/90 mt-0.5 truncate">
-                    {surahNamesLabel} • ص {toArabicDigits(hizbMeta.startPage)}–{toArabicDigits(hizbMeta.endPage)} • {toArabicDigits(hizbMeta.ayahCount)} آية
-                  </p>
+                  <p className="text-[0.7rem] text-[#E5DFD0]/90 truncate">{surahNamesLabel}</p>
                 </div>
               </div>
 
-              {/* Quick Hizb Actions */}
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={onTogglePlay}
-                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#D4A843] hover:bg-[#E2B957] text-[#07291F] text-xs sm:text-sm font-extrabold shadow-sm transition-colors cursor-pointer"
-                >
-                  {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                  <span>{isPlaying ? 'إيقاف' : 'استماع'}</span>
-                </button>
+              <div className="flex items-center gap-1.5">
+                {savedResumeAyahId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpToResume();
+                      onHideChrome();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/14 hover:bg-white/22 border border-[#E7C26B]/45 text-[0.72rem] font-bold text-[#F4D992] cursor-pointer"
+                  >
+                    <BookmarkCheck className="w-3.5 h-3.5" />
+                    <span className="hidden xs:inline">
+                      موضع الحفظ{savedResumeHizb ? ` (${toArabicDigits(savedResumeHizb)})` : ''}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={() => onToggleHizbComplete(currentHizb)}
                   aria-pressed={isHizbCompleted}
-                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
                     isHizbCompleted
-                      ? 'bg-emerald-500/25 border-emerald-300/70 text-emerald-100'
+                      ? 'bg-emerald-500/30 border-emerald-300/70 text-emerald-100'
                       : 'bg-white/10 hover:bg-white/18 border-[#E7C26B]/50 text-[#FFF8EA]'
                   }`}
                 >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{isHizbCompleted ? 'مُنجَز ✓' : 'أتممته'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onToggleFocusMode}
-                  aria-label="وضع القراءة بملء الشاشة"
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/18 border border-white/20 text-white transition-colors cursor-pointer shrink-0"
-                >
-                  <Maximize2 className="w-4 h-4" />
                 </button>
 
                 <button
                   type="button"
                   onClick={onOpenHizbGrid}
                   aria-label="فهرس الأحزاب الستين"
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-white/10 hover:bg-white/18 border border-white/20 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+                  className="p-2 rounded-xl bg-white/10 hover:bg-white/18 border border-white/20 text-white cursor-pointer"
                 >
                   <LayoutGrid className="w-4 h-4" />
-                  <span className="hidden sm:inline">فهرس الأحزاب</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Interactive 8-Thumn Strip: Horizontal Snap Carousel on Mobile, 8-Column Grid on Desktop */}
-          <div className="px-3 sm:px-6 py-2.5 sm:py-3 bg-[var(--bg-subtle)]/55">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-[0.72rem] sm:text-xs font-bold text-[var(--emerald-deep)] flex items-center gap-1.5 truncate">
-                <RubStarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--gold-primary)] shrink-0" />
-                <span className="truncate">الأثمان الثمانية (اضغط للانتقال)</span>
+          {/* Swipeable 8-Thumn Strip + Prev/Next Hizb */}
+          <div className="px-3 sm:px-5 py-2 bg-[var(--bg-subtle)]/70 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.7rem] font-bold text-[var(--emerald-deep)] flex items-center gap-1">
+                <RubStarIcon className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
+                الأثمان الثمانية
               </span>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => currentHizb > 1 && onChangeHizb(currentHizb - 1)}
+                  onClick={() => {
+                    if (currentHizb > 1) {
+                      onChangeHizb(currentHizb - 1);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
                   disabled={currentHizb <= 1}
-                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[0.72rem] sm:text-xs font-bold text-[var(--ink-primary)] disabled:opacity-40 hover:border-[var(--gold-primary)] transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[0.7rem] font-bold text-[var(--ink-primary)] disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
-                  <span>السابق</span>
+                  <span>الحزب السابق</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => currentHizb < 60 && onChangeHizb(currentHizb + 1)}
+                  onClick={() => {
+                    if (currentHizb < 60) {
+                      onChangeHizb(currentHizb + 1);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
                   disabled={currentHizb >= 60}
-                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[0.72rem] sm:text-xs font-bold text-[var(--ink-primary)] disabled:opacity-40 hover:border-[var(--gold-primary)] transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[0.7rem] font-bold text-[var(--ink-primary)] disabled:opacity-40 cursor-pointer"
                 >
-                  <span>التالي</span>
+                  <span>الحزب التالي</span>
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -344,20 +368,20 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                     key={thumn.thumnId}
                     type="button"
                     onClick={() => jumpToThumn(thumn.thumnInHizb)}
-                    className={`snap-start shrink-0 min-w-[5.1rem] sm:min-w-0 px-2 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                    className={`snap-start shrink-0 min-w-[4.8rem] sm:min-w-0 px-2 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-[var(--emerald-deep)] text-[#FFF9EC] border-[var(--gold-bright)] shadow-sm'
+                        ? 'bg-[var(--emerald-deep)] text-[#FFF9EC] border-[var(--gold-bright)]'
                         : lbl.isQuarter
-                          ? 'bg-[var(--gold-soft)]/80 text-[var(--ink-primary)] border-[var(--border-ornate)] hover:border-[var(--gold-primary)]'
-                          : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--gold-primary)]'
+                          ? 'bg-[var(--gold-soft)]/85 text-[var(--ink-primary)] border-[var(--border-ornate)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
                     }`}
                   >
-                    <span className="block text-[0.7rem] sm:text-[0.72rem] font-extrabold leading-tight">
+                    <span className="block text-[0.68rem] font-extrabold leading-tight">
                       {lbl.isQuarter ? '۞ ' : ''}
                       {lbl.short}
                     </span>
                     <span
-                      className={`block text-[0.64rem] truncate mt-0.5 font-warsh ${
+                      className={`block text-[0.62rem] truncate mt-0.5 font-warsh ${
                         isActive ? 'text-[#F4D992]' : 'text-[var(--ink-muted)]'
                       }`}
                     >
@@ -368,86 +392,35 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
               })}
             </div>
           </div>
-        </section>
-      )}
-
-      {/* Selected Ayah Action Micro-Bar (compact single row on mobile with dismiss) */}
-      {selectedAyah && settings.readingMode === 'mushaf' && (
-        <div
-          role="region"
-          aria-label="خيارات الآية المحددة"
-          className="sticky top-2 sm:top-[4.25rem] z-30 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--gold-primary)] shadow-lg"
-        >
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--emerald-deep)] min-w-0">
-            <RubStarIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
-            <span className="truncate">
-              {WARSH_SURAHS[selectedAyah.s - 1]?.nameAr} • آية {toArabicDigits(selectedAyah.a)}
-            </span>
-            <span className="text-[var(--ink-muted)] font-semibold hidden md:inline">
-              • {THUMN_LABELS[selectedAyah.ti]?.full} • ص {toArabicDigits(selectedAyah.p)}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => onPlayAyah(selectedAyah)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--emerald-deep)] text-white text-xs font-bold hover:opacity-95 cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">تلاوة</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleBookmark(selectedAyah)}
-              aria-label="حفظ علامة مرجعية"
-              className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1 cursor-pointer ${
-                bookmarkSet.has(selectedAyah.id)
-                  ? 'bg-[var(--gold-soft)] border-[var(--gold-primary)] text-[var(--gold-primary)]'
-                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{bookmarkSet.has(selectedAyah.id) ? 'محفوظة' : 'علامة'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleCopyAyah(selectedAyah)}
-              aria-label="نسخ الآية"
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--gold-primary)] inline-flex items-center gap-1 cursor-pointer"
-            >
-              {copiedId === selectedAyah.id ? (
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" />
-              )}
-              <span className="hidden sm:inline">{copiedId === selectedAyah.id ? 'نُسخت' : 'نسخ'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedAyah(null)}
-              aria-label="إغلاق الشريط"
-              className="p-1.5 rounded-xl text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
-      )}
+      </div>
 
-      {/* Illuminated Moroccan Mushaf Reading Canvas */}
-      <article className="mushaf-page relative rounded-2xl sm:rounded-3xl px-3.5 py-5 sm:px-10 sm:py-10 md:px-14 md:py-12 overflow-hidden">
-        {/* Four Moroccan Zellige Corner Ornaments (subtle & compact on mobile) */}
-        <ZelligeCorner className="w-8 h-8 sm:w-16 sm:h-16 text-[var(--gold-primary)] absolute top-1.5 start-1.5 sm:top-2 sm:start-2 pointer-events-none opacity-80 sm:opacity-100" />
-        <ZelligeCorner className="w-8 h-8 sm:w-16 sm:h-16 text-[var(--gold-primary)] absolute top-1.5 end-1.5 sm:top-2 sm:end-2 -scale-x-100 pointer-events-none opacity-80 sm:opacity-100" />
-        <ZelligeCorner className="w-8 h-8 sm:w-16 sm:h-16 text-[var(--gold-primary)] absolute bottom-1.5 start-1.5 sm:bottom-2 sm:start-2 -scale-y-100 pointer-events-none opacity-80 sm:opacity-100" />
-        <ZelligeCorner className="w-8 h-8 sm:w-16 sm:h-16 text-[var(--gold-primary)] absolute bottom-1.5 end-1.5 sm:bottom-2 sm:end-2 -scale-x-100 -scale-y-100 pointer-events-none opacity-80 sm:opacity-100" />
+      {/* PURE UNOBSTRUCTED MOROCCAN MUSHAF READING CANVAS */}
+      <article
+        onClick={handleSurfaceTap}
+        className="mushaf-page relative rounded-2xl sm:rounded-3xl px-3.5 py-4 sm:px-10 sm:py-9 md:px-14 md:py-11 overflow-hidden min-h-[calc(100svh-1.5rem)]"
+      >
+        {/* Subtle Moroccan Zellige Corner Ornaments */}
+        <ZelligeCorner className="w-7 h-7 sm:w-14 sm:h-14 text-[var(--gold-primary)] absolute top-1.5 start-1.5 sm:top-2 sm:start-2 pointer-events-none opacity-75 sm:opacity-100" />
+        <ZelligeCorner className="w-7 h-7 sm:w-14 sm:h-14 text-[var(--gold-primary)] absolute top-1.5 end-1.5 sm:top-2 sm:end-2 -scale-x-100 pointer-events-none opacity-75 sm:opacity-100" />
+        <ZelligeCorner className="w-7 h-7 sm:w-14 sm:h-14 text-[var(--gold-primary)] absolute bottom-1.5 start-1.5 sm:bottom-2 sm:start-2 -scale-y-100 pointer-events-none opacity-75 sm:opacity-100" />
+        <ZelligeCorner className="w-7 h-7 sm:w-14 sm:h-14 text-[var(--gold-primary)] absolute bottom-1.5 end-1.5 sm:bottom-2 sm:end-2 -scale-x-100 -scale-y-100 pointer-events-none opacity-75 sm:opacity-100" />
+
+        {/* Subtle Printed-Mushaf Running Header (blends cleanly into the parchment) */}
+        <div className="relative z-10 flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-[var(--border-ornate)]/55 text-[0.72rem] sm:text-xs font-bold text-[var(--ink-muted)] px-5 sm:px-8">
+          <span className="truncate">
+            الحزب {toArabicDigits(currentHizb)} • الجزء {toArabicDigits(hizbMeta.juz)}
+          </span>
+          <span className="truncate text-[var(--emerald-deep)] font-amiri text-sm sm:text-base">
+            {surahNamesLabel}
+          </span>
+          <span className="shrink-0">
+            ص {toArabicDigits(hizbMeta.startPage)}–{toArabicDigits(hizbMeta.endPage)}
+          </span>
+        </div>
 
         {loading && (
-          <div className="py-20 text-center space-y-3">
+          <div className="py-24 text-center space-y-3">
             <RubStarIcon className="w-12 h-12 mx-auto text-[var(--gold-primary)] animate-spin" />
             <p className="font-amiri text-xl text-[var(--emerald-deep)]">جارٍ فتح المصحف الشريف برواية ورش...</p>
           </div>
@@ -461,12 +434,6 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
 
         {!loading && !error && (
           <div className="relative z-10 max-w-4xl mx-auto">
-            {settings.tapToPlay && settings.readingMode === 'mushaf' && !isPlaying && (
-              <p className="text-center text-[0.7rem] sm:text-xs font-semibold text-[var(--ink-muted)] mb-3">
-                المس أي آية للاستماع المتزامن الفوري • {reciter.nameAr}
-              </p>
-            )}
-
             {segments.map((seg, segIdx) => {
               const surahMeta = WARSH_SURAHS[seg.surahNo - 1];
               return (
@@ -476,8 +443,8 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                   )}
 
                   {!seg.showHeader && segIdx === 0 && surahMeta && (
-                    <div className="mb-4 text-center">
-                      <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[var(--gold-soft)] border border-[var(--border-ornate)] font-amiri text-sm sm:text-base font-bold text-[var(--emerald-deep)]">
+                    <div className="mb-3.5 text-center">
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-0.5 rounded-full bg-[var(--gold-soft)] border border-[var(--border-ornate)] font-amiri text-sm sm:text-base font-bold text-[var(--emerald-deep)]">
                         <RubStarIcon className="w-3.5 h-3.5 text-[var(--gold-primary)]" />
                         تتمة سُورَةِ {surahMeta.nameAr}
                       </span>
@@ -496,8 +463,9 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                           ayah.id === hizbMeta.thumns[ayah.ti - 1]?.startAyahId &&
                           (!prevAyah || prevAyah.ti !== ayah.ti);
                         const thumnInfo = THUMN_LABELS[ayah.ti];
-                        const isActiveAudio = activeAyahId === ayah.id;
+                        const isActiveAudio = activeAyahId === ayah.id && isPlaying;
                         const isSelected = selectedAyah?.id === ayah.id;
+                        const isResumeMark = savedResumeAyahId === ayah.id;
                         const isBookmarked = bookmarkSet.has(ayah.id);
 
                         return (
@@ -522,15 +490,23 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                               ref={(node) => {
                                 if (node) ayahRefs.current.set(ayah.id, node);
                               }}
-                              onClick={() => handleAyahTap(ayah)}
+                              onClick={(e) => handleAyahTap(e, ayah)}
                               className={`ayah-inline ${
                                 isActiveAudio
                                   ? 'ayah-inline-active'
                                   : isSelected
-                                    ? 'bg-[var(--gold-soft)]/85'
+                                    ? 'bg-[var(--gold-soft)] ring-1 ring-[var(--gold-primary)]/60'
                                     : ''
-                              } ${isBookmarked ? 'ayah-inline-bookmarked' : ''}`}
+                              } ${isResumeMark || isBookmarked ? 'ayah-inline-bookmarked' : ''}`}
                             >
+                              {isResumeMark && (
+                                <span
+                                  className="inline-flex items-center align-middle me-1 px-1.5 py-0.5 rounded bg-[var(--emerald-deep)] text-[#F4D992] font-sans text-[0.6rem] font-bold select-none"
+                                  title="موضع متابعة القراءة المحفوظ"
+                                >
+                                  موضع القراءة
+                                </span>
+                              )}
                               {ayah.txt}
                               {ayah.sj === 1 && (
                                 <span
@@ -547,13 +523,14 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                       })}
                     </div>
                   ) : (
-                    /* MODE 2: Verse-by-Verse Study & Audio View */
+                    /* MODE 2: Verse-by-Verse View (never auto-plays on tap — explicit Play & Save buttons!) */
                     <div className="space-y-2.5 sm:space-y-3">
                       {seg.ayahs.map((ayah) => {
                         const isThumnStart =
                           ayah.id === hizbMeta.thumns[ayah.ti - 1]?.startAyahId;
                         const thumnInfo = THUMN_LABELS[ayah.ti];
-                        const isActiveAudio = activeAyahId === ayah.id;
+                        const isActiveAudio = activeAyahId === ayah.id && isPlaying;
+                        const isResumeMark = savedResumeAyahId === ayah.id;
                         const isBookmarked = bookmarkSet.has(ayah.id);
 
                         return (
@@ -565,11 +542,13 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                                 if (isThumnStart) thumnRefs.current.set(ayah.ti, node);
                               }
                             }}
-                            onClick={() => settings.tapToPlay && onPlayAyah(ayah)}
+                            onClick={(e) => handleAyahTap(e, ayah)}
                             className={`rounded-2xl p-3.5 sm:p-5 border transition-all cursor-pointer ${
                               isActiveAudio
                                 ? 'bg-[var(--gold-soft)]/75 border-[var(--gold-primary)] shadow-md'
-                                : 'bg-[var(--bg-elevated)]/75 border-[var(--border-subtle)] hover:border-[var(--border-ornate)]'
+                                : isResumeMark
+                                  ? 'bg-[var(--emerald-soft)]/45 border-[var(--emerald-rich)]/60'
+                                  : 'bg-[var(--bg-elevated)]/75 border-[var(--border-subtle)] hover:border-[var(--border-ornate)]'
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pb-2 border-b border-[var(--border-subtle)]/70">
@@ -577,6 +556,11 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                                 <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald-deep)]">
                                   آية {toArabicDigits(ayah.a)}
                                 </span>
+                                {isResumeMark && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-deep)] text-[#F4D992]">
+                                    موضع القراءة
+                                  </span>
+                                )}
                                 {settings.showThumnMarkers && isThumnStart && (
                                   <span className="px-2 py-0.5 rounded-full bg-[var(--gold-soft)] text-[var(--gold-primary)] border border-[var(--border-ornate)]">
                                     ۞ {thumnInfo.short}
@@ -595,24 +579,27 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
                               >
                                 <button
                                   type="button"
-                                  onClick={() => onPlayAyah(ayah)}
+                                  onClick={() => handlePlaySelected(ayah)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--emerald-soft)] text-[var(--emerald-deep)] hover:bg-[var(--emerald-deep)] hover:text-white text-xs font-bold transition-colors cursor-pointer"
-                                  aria-label={`تشغيل الآية ${ayah.a}`}
                                 >
-                                  <Play className="w-3.5 h-3.5 fill-current" />
-                                  <span>استماع</span>
+                                  {isActiveAudio ? (
+                                    <Pause className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Play className="w-3.5 h-3.5 fill-current" />
+                                  )}
+                                  <span>{isActiveAudio ? 'إيقاف' : 'تشغيل'}</span>
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => onToggleBookmark(ayah)}
-                                  className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                                    isBookmarked
+                                  onClick={() => onSaveResumeAyah(ayah)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                                    isResumeMark || isBookmarked
                                       ? 'bg-[var(--gold-soft)] border-[var(--gold-primary)] text-[var(--gold-primary)]'
-                                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--gold-primary)]'
+                                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--gold-primary)]'
                                   }`}
-                                  aria-label={`حفظ علامة عند الآية ${ayah.a}`}
                                 >
                                   <Bookmark className="w-3.5 h-3.5" />
+                                  <span>{isResumeMark ? 'محفوظ ✓' : 'حفظ للمتابعة'}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -646,52 +633,173 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
             })}
           </div>
         )}
+
+        {/* End-of-Hizb Completion & Next Hizb Footer inside Mushaf flow */}
+        {!loading && !error && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 mt-8 pt-5 border-t border-[var(--border-ornate)]/70 flex flex-col sm:flex-row items-center justify-between gap-3"
+          >
+            <div className="text-center sm:text-start">
+              <p className="font-amiri text-lg font-bold text-[var(--emerald-deep)]">
+                {isHizbCompleted
+                  ? `تقبّل الله تلاوتك! أتممت الحزب ${toArabicDigits(currentHizb)} ✓`
+                  : `نهاية الحزب ${toArabicDigits(currentHizb)} — هل أتممت وردك؟`}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => onToggleHizbComplete(currentHizb)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                  isHizbCompleted
+                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald-deep)] border border-[var(--emerald-rich)]/50'
+                    : 'bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] shadow-md'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isHizbCompleted ? 'تم الإنجاز ✓' : 'أتممت الحزب اليوم ✓'}</span>
+              </button>
+
+              {currentHizb < 60 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeHizb(currentHizb + 1);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[var(--gold-soft)] hover:bg-[var(--gold-primary)] hover:text-[#07291F] text-[var(--gold-primary)] border border-[var(--border-ornate)] text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                >
+                  <span>الحزب {toArabicDigits(currentHizb + 1)}</span>
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </article>
 
-      {/* End-of-Hizb Completion & Next Hizb Footer Card */}
-      <section className="rounded-2xl sm:rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3.5">
-        <div className="text-center sm:text-start">
-          <p className="font-amiri text-lg sm:text-xl font-bold text-[var(--emerald-deep)]">
-            {isHizbCompleted
-              ? `تقبّل الله تلاوتك! أتممت الحزب ${toArabicDigits(currentHizb)} بنجاح`
-              : `نهاية الحزب ${toArabicDigits(currentHizb)} — هل أتممت وردك اليوم؟`}
-          </p>
-          <p className="text-xs sm:text-sm text-[var(--ink-secondary)] mt-0.5">
-            سجّل إنجاز هذا الحزب لاحتسابه في تحدي حزب كل يوم وتحديث سلسلتك اليومية.
-          </p>
-        </div>
+      {/* FLOATING VERSE CHOICE CARD (Appears ONLY when user taps a verse — NEVER auto-plays!) */}
+      {selectedAyah && (
+        <div
+          role="dialog"
+          aria-label="خيارات الآية المختارة"
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-x-3 sm:inset-x-auto sm:start-1/2 sm:-translate-x-1/2 z-50 sm:w-full sm:max-w-md rounded-3xl bg-[var(--bg-elevated)]/98 backdrop-blur-md border-2 border-[var(--gold-primary)] shadow-2xl p-3.5 sm:p-4"
+          style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <RubStarIcon className="w-4 h-4 text-[var(--gold-primary)] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-[var(--emerald-deep)] truncate">
+                  سورة {WARSH_SURAHS[selectedAyah.s - 1]?.nameAr} — آية {toArabicDigits(selectedAyah.a)}
+                </p>
+                <p className="text-[0.7rem] text-[var(--ink-muted)] truncate">
+                  الحزب {toArabicDigits(selectedAyah.h)} • {THUMN_LABELS[selectedAyah.ti]?.full} • {reciter.nameAr}
+                </p>
+              </div>
+            </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => onToggleHizbComplete(currentHizb)}
-            className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
-              isHizbCompleted
-                ? 'bg-[var(--emerald-soft)] text-[var(--emerald-deep)] border border-[var(--emerald-rich)]/50'
-                : 'bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] shadow-md'
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>
-              {isHizbCompleted ? 'تم تسجيل الإنجاز ✓ (إلغاء)' : 'أتممت الحزب اليوم ✓'}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setSelectedAyah(null)}
+              aria-label="إغلاق خيارات الآية"
+              className="p-1.5 rounded-xl bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-          {currentHizb < 60 && (
+          <div className="grid grid-cols-2 gap-2">
+            {/* Choice 1: Play Audio from this verse */}
+            <button
+              type="button"
+              onClick={() => handlePlaySelected(selectedAyah)}
+              className="inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-[var(--emerald-deep)] hover:bg-[var(--emerald-rich)] text-[#FFF9EC] text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer transition-colors"
+            >
+              {isPlaying && activeAyahId === selectedAyah.id ? (
+                <>
+                  <Pause className="w-4 h-4 fill-current" />
+                  <span>إيقاف التلاوة</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>تشغيل من الآية</span>
+                </>
+              )}
+            </button>
+
+            {/* Choice 2: Save Verse to Continue Reading Later */}
+            <button
+              type="button"
+              onClick={() => handleSaveForLater(selectedAyah)}
+              className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl border text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                justSavedId === selectedAyah.id || savedResumeAyahId === selectedAyah.id
+                  ? 'bg-[var(--gold-primary)] text-[#07291F] border-[var(--gold-primary)]'
+                  : 'bg-[var(--gold-soft)] hover:bg-[var(--gold-primary)] hover:text-[#07291F] text-[var(--gold-primary)] border-[var(--border-ornate)]'
+              }`}
+            >
+              {justSavedId === selectedAyah.id ? (
+                <>
+                  <Check className="w-4 h-4" />
+                  <span>تم الحفظ للمتابعة ✓</span>
+                </>
+              ) : (
+                <>
+                  <BookmarkCheck className="w-4 h-4" />
+                  <span>حفظ لمتابعة القراءة</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-[var(--border-subtle)]">
             <button
               type="button"
               onClick={() => {
-                onChangeHizb(currentHizb + 1);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                setSelectedAyah(null);
+                onToggleChrome();
               }}
-              className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-[var(--gold-soft)] hover:bg-[var(--gold-primary)] hover:text-[#07291F] text-[var(--gold-primary)] border border-[var(--border-ornate)] text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--emerald-deep)] hover:underline cursor-pointer"
             >
-              <span>الحزب {toArabicDigits(currentHizb + 1)}</span>
-              <ChevronLeft className="w-4 h-4" />
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>{chromeVisible ? 'إخفاء القائمة' : 'إظهار القائمة والمشغل'}</span>
             </button>
-          )}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onToggleBookmark(selectedAyah)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ink-secondary)] hover:text-[var(--gold-primary)] cursor-pointer"
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                <span>{bookmarkSet.has(selectedAyah.id) ? 'إزالة العلامة' : 'علامة'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopyAyah(selectedAyah)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ink-secondary)] hover:text-[var(--emerald-deep)] cursor-pointer"
+              >
+                {copiedId === selectedAyah.id ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>نُسخت</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>نسخ</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
+      )}
     </div>
   );
 };

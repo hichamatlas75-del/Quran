@@ -24,6 +24,7 @@ interface AudioPlayerBarProps {
   isPlaying: boolean;
   isBuffering: boolean;
   timingReady: boolean;
+  chromeVisible: boolean;
   activeAyah: WarshAyah | null;
   activeSurahNumber: number;
   currentHizb: number;
@@ -59,6 +60,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   isPlaying,
   isBuffering,
   timingReady,
+  chromeVisible,
   activeAyah,
   activeSurahNumber,
   currentHizb,
@@ -85,7 +87,6 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   const hafsReciters = WARSH_RECITERS.filter((r) => r.riwayah === 'hafs');
   const activeSurah = WARSH_SURAHS[activeSurahNumber - 1];
 
-  // Close drawer on Escape
   useEffect(() => {
     if (!drawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -95,7 +96,6 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen]);
 
-  // Auto-open drawer if an audio error occurs so the user sees it immediately
   useEffect(() => {
     if (audioError) setDrawerOpen(true);
   }, [audioError]);
@@ -106,25 +106,32 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
       }`
     : `الحزب ${toArabicDigits(currentHizb)} • سورة ${activeSurah?.nameAr ?? ''}`;
 
-  // Mini circular progress ring around floating Play/Pause button
   const ringRadius = 18;
   const ringCirc = 2 * Math.PI * ringRadius;
   const ringOffset = ringCirc * (1 - Math.max(0, Math.min(1, ayahProgress)));
 
   return (
     <>
-      {/* FLOATING CORNER DRAWER HANDLE (Never blocks full width of the phone screen!) */}
+      {/* FLOATING CORNER DRAWER HANDLE — COMPLETELY HIDDEN WHEN CHROME IS HIDDEN! */}
       {!drawerOpen && (
         <div
-          className="fixed z-40 start-3 sm:start-5 flex items-center gap-1.5 rounded-full bg-gradient-to-l from-[#0B4232]/95 to-[#082C21]/95 backdrop-blur-md border border-[#D4A843]/80 text-[#FFF9EC] shadow-[0_10px_30px_rgba(0,0,0,0.35)] p-1.5 transition-all"
+          aria-hidden={!chromeVisible}
+          className={`fixed z-40 start-3 sm:start-5 flex items-center gap-1.5 rounded-full bg-gradient-to-l from-[#0B4232]/95 to-[#082C21]/95 backdrop-blur-md border border-[#D4A843]/80 text-[#FFF9EC] shadow-[0_10px_30px_rgba(0,0,0,0.35)] p-1.5 transition-all duration-300 ease-out ${
+            chromeVisible
+              ? 'translate-y-0 opacity-100'
+              : 'translate-y-24 opacity-0 pointer-events-none'
+          }`}
           style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
           role="region"
           aria-label="زر فتح مشغل التلاوة"
         >
-          {/* Direct Play/Pause Button with live Ayah progress ring */}
           <button
             type="button"
-            onClick={onTogglePlay}
+            tabIndex={chromeVisible ? 0 : -1}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTogglePlay();
+            }}
             aria-label={isPlaying ? 'إيقاف التلاوة مؤقتاً' : 'تشغيل التلاوة'}
             className="relative w-10 h-10 rounded-full bg-[#D4A843] hover:bg-[#E7BE5F] active:scale-95 text-[#07291F] flex items-center justify-center shrink-0 cursor-pointer transition-transform"
           >
@@ -164,10 +171,13 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             )}
           </button>
 
-          {/* Compact Drawer Trigger Pill */}
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
+            tabIndex={chromeVisible ? 0 : -1}
+            onClick={(e) => {
+              e.stopPropagation();
+              setDrawerOpen(true);
+            }}
             aria-expanded={drawerOpen}
             aria-label="فتح درج التلاوة الصوتية واختيار القارئ"
             className="flex items-center gap-1.5 pe-2.5 ps-1 py-1 text-start cursor-pointer max-w-[11rem] sm:max-w-[15rem]"
@@ -203,16 +213,13 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           aria-modal="true"
           aria-label="درج مشغل التلاوة الصوتية"
         >
-          {/* Dimmed Backdrop (Tap outside to close drawer) */}
           <div
             onClick={() => setDrawerOpen(false)}
             className="fixed inset-0 bg-black/50 backdrop-blur-[2px] transition-opacity"
             aria-hidden="true"
           />
 
-          {/* Bottom Sheet Panel */}
           <div className="relative z-10 w-full max-w-2xl rounded-t-3xl border-t-2 border-x border-[#D4A843]/80 bg-gradient-to-b from-[#0E4A38] via-[#0B3C2D] to-[#07291F] text-[#FFF9EC] shadow-2xl px-4 sm:px-6 pt-3 pb-safe">
-            {/* Top Drag Handle & Header */}
             <div className="flex flex-col items-center mb-3">
               <button
                 type="button"
@@ -260,10 +267,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </div>
             )}
 
-            {/* Reciter Picker */}
             <div className="mb-4">
               <label htmlFor="drawer-reciter-select" className="block text-xs font-bold text-[#F4D992] mb-1.5">
-                اختر القارئ (جميع القراء بتزامن دقيق بالملي ثانية):
+                اختر القارئ (تزامن دقيق بالملي ثانية):
               </label>
               <select
                 id="drawer-reciter-select"
@@ -291,7 +297,6 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </select>
             </div>
 
-            {/* Seek Bar */}
             <div className="mb-4 space-y-1">
               <div className="flex items-center gap-2.5" dir="ltr">
                 <span className="text-xs font-mono text-[#E6DFCE]/85 tabular-nums w-11 text-start">
@@ -313,7 +318,6 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </div>
             </div>
 
-            {/* Main Transport Controls */}
             <div className="flex items-center justify-between gap-2 mb-4">
               <button
                 type="button"
@@ -375,23 +379,22 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               </button>
             </div>
 
-            {/* Quick Sync Preference Toggles */}
             <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/15 pb-2">
-              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/8 text-xs font-semibold cursor-pointer">
-                <span>لمس الآية للتشغيل</span>
-                <input
-                  type="checkbox"
-                  checked={settings.tapToPlay}
-                  onChange={(e) => onUpdateSettings({ tapToPlay: e.target.checked })}
-                  className="w-4 h-4 accent-[#E5BC5B]"
-                />
-              </label>
               <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/8 text-xs font-semibold cursor-pointer">
                 <span>تمرير تلقائي</span>
                 <input
                   type="checkbox"
                   checked={settings.autoScrollAudio}
                   onChange={(e) => onUpdateSettings({ autoScrollAudio: e.target.checked })}
+                  className="w-4 h-4 accent-[#E5BC5B]"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/8 text-xs font-semibold cursor-pointer">
+                <span>علامات الأثمان (۞)</span>
+                <input
+                  type="checkbox"
+                  checked={settings.showThumnMarkers}
+                  onChange={(e) => onUpdateSettings({ showThumnMarkers: e.target.checked })}
                   className="w-4 h-4 accent-[#E5BC5B]"
                 />
               </label>

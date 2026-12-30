@@ -62,13 +62,16 @@ const DEFAULT_SETTINGS: ReaderSettings = {
   fontSizeRem: 1.85,
   readingMode: 'mushaf',
   showThumnMarkers: true,
-  autoScrollAudio: true,
-  tapToPlay: true
+  autoScrollAudio: true
 };
 
 export interface LastReadPosition {
   hizb: number;
   ayahId?: number;
+  surah?: number;
+  ayahNo?: number;
+  preview?: string;
+  savedAt?: string;
 }
 
 export function useDailyChallenge() {
@@ -121,7 +124,6 @@ export function useDailyChallenge() {
         if (nextMap[hizbNumber]) {
           logDates.add(today);
         } else {
-          // If no hizbs remain completed today, remove today from activeDays
           const anyToday = Object.values(nextMap).some((l) => l.date === today);
           if (!anyToday) logDates.delete(today);
         }
@@ -165,8 +167,34 @@ export function useDailyChallenge() {
     });
   }, []);
 
+  const saveResumeAyah = useCallback((ayah: WarshAyah) => {
+    const preview = ayah.txt.split(' ').slice(0, 7).join(' ');
+    const nowIso = new Date().toISOString();
+    setLastRead({
+      hizb: ayah.h,
+      ayahId: ayah.id,
+      surah: ayah.s,
+      ayahNo: ayah.a,
+      preview,
+      savedAt: nowIso
+    });
+    // Also ensure it appears at the top of bookmarks for easy lookup
+    setBookmarks((prev) => {
+      const filtered = prev.filter((b) => b.ayahId !== ayah.id);
+      const next: BookmarkItem = {
+        ayahId: ayah.id,
+        hizb: ayah.h,
+        surah: ayah.s,
+        ayahNo: ayah.a,
+        preview,
+        savedAt: nowIso
+      };
+      return [next, ...filtered].slice(0, 30);
+    });
+  }, []);
+
   const saveLastRead = useCallback((hizb: number, ayahId?: number) => {
-    setLastRead({ hizb, ayahId });
+    setLastRead((prev) => (ayahId ? { ...prev, hizb, ayahId } : { ...prev, hizb }));
   }, []);
 
   const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
@@ -228,6 +256,7 @@ export function useDailyChallenge() {
     toggleHizbComplete,
     startNewKhatma,
     toggleBookmark,
+    saveResumeAyah,
     saveLastRead,
     updateSettings
   };

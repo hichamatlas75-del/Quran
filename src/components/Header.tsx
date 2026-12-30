@@ -31,6 +31,8 @@ interface HeaderProps {
   onUpdateSettings: (patch: Partial<ReaderSettings>) => void;
   bookmarks: BookmarkItem[];
   onJumpToAyah: (hizb: number, ayahId: number) => void;
+  immersiveMode?: boolean;
+  visible?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,11 +47,20 @@ export const Header: React.FC<HeaderProps> = ({
   settings,
   onUpdateSettings,
   bookmarks,
-  onJumpToAyah
+  onJumpToAyah,
+  immersiveMode = false,
+  visible = true
 }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      setShowSettings(false);
+      setShowBookmarks(false);
+    }
+  }, [visible]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -84,8 +95,17 @@ export const Header: React.FC<HeaderProps> = ({
     }
   ];
 
+  const headerPositionClass = immersiveMode
+    ? `fixed top-0 inset-x-0 z-40 transition-all duration-300 ease-out ${
+        visible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
+      }`
+    : 'sticky top-0 z-40';
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border-ornate)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm">
+    <header
+      aria-hidden={immersiveMode && !visible ? true : undefined}
+      className={`${headerPositionClass} border-b border-[var(--border-ornate)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm`}
+    >
       <a
         href="#main-content"
         className="visually-hidden fixed top-2 start-2 z-50 rounded-lg bg-[var(--emerald-deep)] px-4 py-2 text-sm font-bold text-white"
@@ -316,15 +336,6 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Checkboxes */}
               <div className="space-y-2.5 pt-1 border-t border-[var(--border-subtle)]">
-                <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer">
-                  <span>تلاوة فورية عند لمس الآية</span>
-                  <input
-                    type="checkbox"
-                    checked={settings.tapToPlay}
-                    onChange={(e) => onUpdateSettings({ tapToPlay: e.target.checked })}
-                    className="w-4 h-4 rounded"
-                  />
-                </label>
                 <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer">
                   <span>إظهار علامات الأثمان والأرباع (۞)</span>
                   <input

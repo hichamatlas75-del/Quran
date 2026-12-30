@@ -53,10 +53,18 @@ export interface DailyChallengeState {
   startedAt: string;
 }
 
+export interface SavedReadingPosition {
+  hizb: number;
+  ayahId?: number;
+  surah?: number;
+  ayahNo?: number;
+  preview?: string;
+  savedAt?: string;
+}
+
 export interface ReaderSettings {
   fontSizeRem: number; // 1.45 .. 2.75
   readingMode: ReadingMode;
   showThumnMarkers: boolean;
   autoScrollAudio: boolean;
-  tapToPlay: boolean;
 }
