@@ -72,6 +72,23 @@ export const Header: React.FC<HeaderProps> = ({
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`);
+    };
+    syncHeight();
+    const ro = new ResizeObserver(syncHeight);
+    ro.observe(el);
+    window.addEventListener('resize', syncHeight);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncHeight);
+    };
+  }, []);
 
   useEffect(() => {
     if (!visible) {
@@ -105,17 +122,17 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const navItems: { id: AppTab; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'reader', label: 'المصحف', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'hizbs', label: '60 حزباً', icon: <LayoutGrid className="w-4 h-4" /> },
-    { id: 'surahs', label: 'السور', icon: <List className="w-4 h-4" /> },
+    { id: 'reader', label: 'المصحف', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
+    { id: 'hizbs', label: '60 حزباً', icon: <LayoutGrid className="w-4 h-4 shrink-0" /> },
+    { id: 'surahs', label: 'السور', icon: <List className="w-4 h-4 shrink-0" /> },
     {
       id: 'challenge',
       label: 'تحدي اليوم',
-      icon: <Flame className="w-4 h-4" />,
+      icon: <Flame className="w-4 h-4 shrink-0" />,
       badge: isTodayDone ? '✓' : `${toArabicDigits(completedCount)}/60`
     },
-    { id: 'prayer', label: 'الصلاة', icon: <Clock className="w-4 h-4" /> },
-    { id: 'adhkar', label: 'الأذكار', icon: <Sparkles className="w-4 h-4" /> }
+    { id: 'prayer', label: 'الصلاة', icon: <Clock className="w-4 h-4 shrink-0" /> },
+    { id: 'adhkar', label: 'الأذكار', icon: <Sparkles className="w-4 h-4 shrink-0" /> }
   ];
 
   const headerPositionClass = immersiveMode
@@ -126,6 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
+      ref={headerRef}
       aria-hidden={immersiveMode && !visible ? true : undefined}
       className={`${headerPositionClass} border-b border-[var(--border-ornate)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm`}
     >
@@ -136,28 +154,28 @@ export const Header: React.FC<HeaderProps> = ({
         تخطي إلى المحتوى الرئيسي
       </a>
 
-      <div className="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-5 py-2 flex items-center justify-between gap-2">
         {/* Brand Emblem */}
         <button
           type="button"
           onClick={() => onSelectTab('reader')}
-          className="flex items-center gap-2 sm:gap-2.5 text-start group rounded-xl py-1 px-1 sm:px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer min-w-0"
+          className="flex items-center gap-2 sm:gap-2.5 text-start group rounded-xl py-1 px-1 sm:px-1.5 hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer min-w-0 sm:shrink-0"
         >
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#0E4E3B] to-[#07291F] border border-[#D4A843]/70 flex items-center justify-center text-[#F0CC78] shadow-sm shrink-0 group-hover:scale-105 transition-transform">
             <RubStarIcon className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="leading-tight min-w-0">
-            <span className="block font-amiri text-base sm:text-xl font-bold text-[var(--emerald-deep)] truncate">
+            <span className="block font-amiri text-base sm:text-xl font-bold text-[var(--emerald-deep)] whitespace-nowrap truncate">
               المصحف المغربي
             </span>
-            <span className="block text-[0.65rem] sm:text-[0.72rem] font-semibold text-[var(--gold-primary)] truncate">
+            <span className="block text-[0.65rem] sm:text-[0.72rem] font-semibold text-[var(--gold-primary)] whitespace-nowrap truncate">
               رواية ورش عن نافع • 60 حزباً
             </span>
           </div>
         </button>
 
         {/* Desktop Primary Navigation */}
-        <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-1 bg-[var(--bg-subtle)]/75 p-1 rounded-xl border border-[var(--border-subtle)]">
+        <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-1 bg-[var(--bg-subtle)]/75 p-1 rounded-xl border border-[var(--border-subtle)] shrink-0">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -166,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-bold transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 xl:px-3.5 py-1.5 rounded-lg text-xs xl:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                   active
                     ? 'bg-[var(--emerald-deep)] text-[#FFF9EC] shadow-sm'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]/80'
@@ -176,7 +194,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>{item.label}</span>
                 {item.badge && (
                   <span
-                    className={`text-[0.7rem] px-1.5 py-0.5 rounded-full font-bold ${
+                    className={`text-[0.68rem] px-1.5 py-0.5 rounded-full font-bold whitespace-nowrap ${
                       active
                         ? 'bg-[#D4A843] text-[#07291F]'
                         : isTodayDone
@@ -198,7 +216,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('challenge')}
-            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+            className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
               isTodayDone
                 ? 'bg-[var(--emerald-soft)] border-[var(--emerald-rich)]/40 text-[var(--emerald-deep)]'
                 : 'bg-[var(--gold-soft)] border-[var(--border-ornate)] text-[var(--gold-primary)]'
@@ -597,10 +615,10 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Mobile Bottom-of-Header Navigation Strip (6 crisp compact tabs) */}
+      {/* Mobile & Tablet Bottom-of-Header Navigation Strip (6 crisp compact tabs) */}
       <nav
         aria-label="التنقل للهاتف"
-        className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1.5"
+        className="lg:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1.5"
       >
         <div className="grid grid-cols-6 gap-1">
           {navItems.map((item) => {

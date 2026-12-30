@@ -242,7 +242,8 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
       <div
         aria-hidden={!chromeVisible}
         onClick={(e) => e.stopPropagation()}
-        className={`fixed top-[6.35rem] md:top-[4.1rem] inset-x-0 z-30 px-2 sm:px-5 transition-all duration-300 ease-out ${
+        style={{ top: 'calc(var(--header-h, 72px) + 8px)' }}
+        className={`fixed inset-x-0 z-30 px-2 sm:px-5 transition-all duration-300 ease-out ${
           chromeVisible
             ? 'translate-y-0 opacity-100'
             : '-translate-y-6 opacity-0 pointer-events-none'
