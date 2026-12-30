@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons/icon-192.svg', 'icons/icon-512.svg', 'fonts/warsh.10.woff2'],
+      includeAssets: ['favicon.svg', 'icons/icon-192.svg', 'icons/icon-512.svg', 'fonts/warsh-mashriqi.woff2'],
       manifest: {
         name: 'المصحف المغربي — رواية ورش عن نافع (60 حزباً)',
         short_name: 'مصحف ورش',
