@@ -74,13 +74,13 @@ export const Header: React.FC<HeaderProps> = ({
 
   const navItems: { id: AppTab; label: string; icon: React.ReactNode; badge?: string }[] = [
     { id: 'reader', label: 'المصحف', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'hizbs', label: '٦٠ حزباً', icon: <LayoutGrid className="w-4 h-4" /> },
+    { id: 'hizbs', label: '60 حزباً', icon: <LayoutGrid className="w-4 h-4" /> },
     { id: 'surahs', label: 'السور', icon: <List className="w-4 h-4" /> },
     {
       id: 'challenge',
       label: 'تحدي حزب يومياً',
       icon: <Flame className="w-4 h-4" />,
-      badge: isTodayDone ? '✓' : `${toArabicDigits(completedCount)}/٦٠`
+      badge: isTodayDone ? '✓' : `${toArabicDigits(completedCount)}/60`
     }
   ];
 
@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
               المصحف المغربي
             </span>
             <span className="block text-[0.72rem] font-semibold text-[var(--gold-primary)]">
-              رواية ورش عن نافع • ٦٠ حزباً
+              رواية ورش عن نافع • 60 حزباً
             </span>
           </div>
         </button>

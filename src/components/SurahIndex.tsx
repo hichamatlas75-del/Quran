@@ -40,7 +40,7 @@ export const SurahIndex: React.FC<SurahIndexProps> = ({ onOpenSurah, onPlaySurah
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-amiri text-2xl sm:text-3xl font-bold">
-              فهرس السور الكريمة (١١٤ سورة — عدد آيات ورش)
+              فهرس السور الكريمة (114 سورة — عدد آيات ورش)
             </h1>
             <p className="text-sm text-[#E5DFD0]/90 mt-1">
               مرتبطة تلقائياً بالأحزاب الستين مع إمكانية القراءة الفورية أو تشغيل التلاوة مباشرة.
@@ -48,7 +48,7 @@ export const SurahIndex: React.FC<SurahIndexProps> = ({ onOpenSurah, onPlaySurah
           </div>
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/10 border border-[#E7C26B]/35 text-xs font-bold text-[#F4D992]">
             <RubStarIcon className="w-4 h-4" />
-            <span>٦٬٢١٤ آية برواية ورش</span>
+            <span>6214 آية برواية ورش</span>
           </div>
         </div>
       </div>
@@ -61,7 +61,7 @@ export const SurahIndex: React.FC<SurahIndexProps> = ({ onOpenSurah, onPlaySurah
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحث باسم السورة أو رقمها (مثال: الكهف، يس، ٣٦)..."
+            placeholder="ابحث باسم السورة أو رقمها (مثال: الكهف، يس، 36)..."
             aria-label="ابحث في السور"
             className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
           />
@@ -70,7 +70,7 @@ export const SurahIndex: React.FC<SurahIndexProps> = ({ onOpenSurah, onPlaySurah
         <div className="flex items-center gap-1.5 bg-[var(--bg-surface)] p-1 rounded-xl border border-[var(--border-subtle)]">
           {(
             [
-              { id: 'all', label: 'الكل (١١٤)' },
+              { id: 'all', label: 'الكل (114)' },
               { id: 'meccan', label: 'مكية' },
               { id: 'medinan', label: 'مدنية' }
             ] as const

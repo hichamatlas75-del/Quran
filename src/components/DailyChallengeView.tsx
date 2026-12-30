@@ -52,14 +52,14 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
 
   const milestones = [
     { id: 'first', title: 'انطلاقة مباركة', desc: 'إتمام أول حزب', unlocked: stats.completedCount >= 1 },
-    { id: 'week', title: 'ثبات أسبوع', desc: 'سلسلة ٧ أيام متتالية', unlocked: stats.streak >= 7 },
-    { id: 'quarter', title: 'ربع الختمة', desc: 'إتمام ١٥ حزباً', unlocked: stats.completedCount >= 15 },
-    { id: 'half', title: 'نصف القرآن', desc: 'إتمام ٣٠ حزباً', unlocked: stats.completedCount >= 30 },
-    { id: 'threeq', title: 'ثلاثة أرباع', desc: 'إتمام ٤٥ حزباً', unlocked: stats.completedCount >= 45 },
+    { id: 'week', title: 'ثبات أسبوع', desc: 'سلسلة 7 أيام متتالية', unlocked: stats.streak >= 7 },
+    { id: 'quarter', title: 'ربع الختمة', desc: 'إتمام 15 حزباً', unlocked: stats.completedCount >= 15 },
+    { id: 'half', title: 'نصف القرآن', desc: 'إتمام 30 حزباً', unlocked: stats.completedCount >= 30 },
+    { id: 'threeq', title: 'ثلاثة أرباع', desc: 'إتمام 45 حزباً', unlocked: stats.completedCount >= 45 },
     {
       id: 'khatma',
       title: 'الختمة الكاملة',
-      desc: 'إتمام ٦٠ حزباً كاملاً',
+      desc: 'إتمام 60 حزباً كاملاً',
       unlocked: stats.completedCount === 60 || stats.khatmasCompleted > 0
     }
   ];
@@ -72,21 +72,21 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
           <div className="space-y-4">
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#D4A843]/20 border border-[#E7C26B]/55 text-xs font-extrabold text-[#F4D992]">
               <Flame className="w-4 h-4" />
-              <span>تحدي الختمة في ٦٠ يوماً — حزب واحد كل يوم</span>
+              <span>تحدي الختمة في 60 يوماً — حزب واحد كل يوم</span>
             </div>
 
             <h1 className="font-amiri text-3xl sm:text-4xl font-bold leading-snug text-white">
               {stats.completedCount === 60
-                ? 'هنيئاً لك! أتممت ختمة القرآن الكريم كاملة (٦٠ حزباً)'
+                ? 'هنيئاً لك! أتممت ختمة القرآن الكريم كاملة (60 حزباً)'
                 : stats.isTodayDone
                   ? `أحسنت! أنجزت ورد اليوم (${stats.todayCompleted.map((n) => `الحزب ${toArabicDigits(n)}`).join('، ')})`
-                  : `وردك اليوم: الحزب ${toArabicDigits(stats.suggestedHizb)} من ٦٠`}
+                  : `وردك اليوم: الحزب ${toArabicDigits(stats.suggestedHizb)} من 60`}
             </h1>
 
             <p className="text-sm sm:text-base text-[#E6DFCE]/90 max-w-2xl">
               {stats.completedCount === 60
                 ? 'تقبّل الله منك هذه الختمة المباركة وجعل القرآن ربيع قلبك ونور صدرك. يمكنك البدء في ختمة جديدة في أي وقت.'
-                : `يضم الحزب ${toArabicDigits(stats.suggestedHizb)}: ${todaySurahNames} (الجزء ${toArabicDigits(todayHizbMeta.juz)} • ${toArabicDigits(todayHizbMeta.ayahCount)} آية — نحو ١٥ دقيقة من التلاوة المتدبرة).`}
+                : `يضم الحزب ${toArabicDigits(stats.suggestedHizb)}: ${todaySurahNames} (الجزء ${toArabicDigits(todayHizbMeta.juz)} • ${toArabicDigits(todayHizbMeta.ayahCount)} آية — نحو 15 دقيقة من التلاوة المتدبرة).`}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -121,7 +121,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#D4A843] hover:bg-[#E5BC5B] text-[#07291F] font-extrabold text-sm shadow-lg cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>ابدأ ختمة جديدة (٦٠ حزباً)</span>
+                  <span>ابدأ ختمة جديدة (60 حزباً)</span>
                 </button>
               )}
             </div>
@@ -157,7 +157,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
                   {toArabicDigits(stats.percent)}%
                 </span>
                 <span className="text-xs font-bold text-[#E6DFCE]">
-                  {toArabicDigits(stats.completedCount)} / ٦٠ حزباً
+                  {toArabicDigits(stats.completedCount)} / 60 حزباً
                 </span>
               </div>
             </div>
@@ -225,7 +225,7 @@ export const DailyChallengeView: React.FC<DailyChallengeViewProps> = ({
           <div>
             <h2 className="font-amiri text-2xl font-bold text-[var(--emerald-deep)] flex items-center gap-2">
               <RubStarIcon className="w-5 h-5 text-[var(--gold-primary)]" />
-              لوحة التحدي: ٦٠ حزباً في ٦٠ يوماً
+              لوحة التحدي: 60 حزباً في 60 يوماً
             </h2>
             <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
               اضغط على أي حزب لفتحه وقراءته، أو اضغط علامة (✓) لتسجيل إنجازه مباشرة.

@@ -177,7 +177,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="font-amiri text-xl sm:text-2xl font-bold text-white">
-                    الحزب {toArabicDigits(currentHizb)} من ٦٠
+                    الحزب {toArabicDigits(currentHizb)} من 60
                   </h1>
                   <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-white/12 border border-[#E7C26B]/40 text-[#F4D992]">
                     الجزء {toArabicDigits(hizbMeta.juz)}

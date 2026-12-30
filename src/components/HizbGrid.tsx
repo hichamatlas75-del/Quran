@@ -51,7 +51,7 @@ export const HizbGrid: React.FC<HizbGridProps> = ({
               <span>التقسيم المغربي الأصيل — رواية ورش عن نافع</span>
             </div>
             <h1 className="font-amiri text-2xl sm:text-3xl font-bold">
-              فهرس الأحزاب الستين (٦٠ حزباً • ٤٨٠ ثمناً)
+              فهرس الأحزاب الستين (60 حزباً • 480 ثمناً)
             </h1>
             <p className="text-sm text-[#E5DFD0]/90">
               اختر أي حزب للقراءة والاستماع، أو استعرض أرباعه وأثمانه الثمانية للانتقال المباشر.
@@ -61,7 +61,7 @@ export const HizbGrid: React.FC<HizbGridProps> = ({
           <div className="flex items-center gap-3 bg-white/10 rounded-2xl px-4 py-3 border border-[#E7C26B]/35 shrink-0">
             <div className="text-center">
               <span className="block font-amiri text-2xl font-bold text-[#F4D992]">
-                {toArabicDigits(completedCount)} / ٦٠
+                {toArabicDigits(completedCount)} / 60
               </span>
               <span className="text-xs text-[#E5DFD0]/85">أحزاب منجزة</span>
             </div>
@@ -77,7 +77,7 @@ export const HizbGrid: React.FC<HizbGridProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحث برقم الحزب (١–٦٠) أو اسم السورة..."
+            placeholder="ابحث برقم الحزب (1–60) أو اسم السورة..."
             aria-label="ابحث في الأحزاب الستين"
             className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
           />
@@ -204,7 +204,7 @@ export const HizbGrid: React.FC<HizbGridProps> = ({
                       onClick={() => setExpandedHizb(isExpanded ? null : hizb.number)}
                       className="font-bold text-[var(--gold-primary)] hover:underline cursor-pointer"
                     >
-                      {isExpanded ? 'إخفاء الأثمان' : 'الأثمان (٨)'}
+                      {isExpanded ? 'إخفاء الأثمان' : 'الأثمان (8)'}
                     </button>
                     <button
                       type="button"

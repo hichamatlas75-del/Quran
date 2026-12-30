@@ -41,14 +41,14 @@ export interface SurahMeta {
 }
 
 export const THUMN_LABELS: Record<number, { short: string; full: string; isQuarter: boolean }> = {
-  1: { short: 'الحزب', full: 'بداية الحزب (الثمن ١)', isQuarter: true },
-  2: { short: 'ثمن ٢', full: 'الثمن الثاني', isQuarter: false },
-  3: { short: 'الربع', full: 'ربع الحزب (الثمن ٣)', isQuarter: true },
-  4: { short: 'ثمن ٤', full: 'الثمن الرابع', isQuarter: false },
-  5: { short: 'النصف', full: 'نصف الحزب (الثمن ٥)', isQuarter: true },
-  6: { short: 'ثمن ٦', full: 'الثمن السادس', isQuarter: false },
-  7: { short: '٣ أرباع', full: 'ثلاثة أرباع الحزب (الثمن ٧)', isQuarter: true },
-  8: { short: 'ثمن ٨', full: 'الثمن الثامن', isQuarter: false }
+  1: { short: 'الحزب', full: 'بداية الحزب (الثمن 1)', isQuarter: true },
+  2: { short: 'ثمن 2', full: 'الثمن الثاني', isQuarter: false },
+  3: { short: 'الربع', full: 'ربع الحزب (الثمن 3)', isQuarter: true },
+  4: { short: 'ثمن 4', full: 'الثمن الرابع', isQuarter: false },
+  5: { short: 'النصف', full: 'نصف الحزب (الثمن 5)', isQuarter: true },
+  6: { short: 'ثمن 6', full: 'الثمن السادس', isQuarter: false },
+  7: { short: '3 أرباع', full: 'ثلاثة أرباع الحزب (الثمن 7)', isQuarter: true },
+  8: { short: 'ثمن 8', full: 'الثمن الثامن', isQuarter: false }
 };
 
 export const WARSH_SURAHS: SurahMeta[] = [

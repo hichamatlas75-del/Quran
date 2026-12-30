@@ -91,7 +91,7 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
             <div className="text-center py-8 space-y-2">
               <RubStarIcon className="w-10 h-10 mx-auto text-[var(--gold-primary)]/70" />
               <p className="text-sm font-bold text-[var(--emerald-deep)]">
-                ابحث في جميع آيات المصحف الشريف (٦٬٢١٤ آية برواية ورش)
+                ابحث في جميع آيات المصحف الشريف (6214 آية برواية ورش)
               </p>
               <p className="text-xs text-[var(--ink-muted)]">
                 مثال: «الله لا إله إلا هو»، «الرحمن»، «يس»، أو رقم سورة

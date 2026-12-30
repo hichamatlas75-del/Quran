@@ -195,7 +195,7 @@ export function useDailyChallenge() {
 
     const targetDate = new Date();
     targetDate.setDate(targetDate.getDate() + Math.max(0, remainingCount - (isTodayDone ? 0 : 1)));
-    const estimatedFinishAr = new Intl.DateTimeFormat('ar-MA', {
+    const estimatedFinishAr = new Intl.DateTimeFormat('ar-MA-u-nu-latn', {
       day: 'numeric',
       month: 'long',
       year: 'numeric'

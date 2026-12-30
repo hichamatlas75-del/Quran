@@ -2,8 +2,8 @@ import React from 'react';
 import type { SurahMeta } from '../data/warshMeta';
 
 export function toArabicDigits(num: number | string): string {
-  const arabicDigits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-  return String(num).replace(/\d/g, (d) => arabicDigits[Number(d)]);
+  const eastern = '٠١٢٣٤٥٦٧٨٩';
+  return String(num).replace(/[٠-٩]/g, (d) => String(eastern.indexOf(d)));
 }
 
 export const RubStarIcon: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
@@ -91,8 +91,8 @@ export const AyahRosette: React.FC<{ number: number; active?: boolean }> = ({ nu
       <circle cx="35.8" cy="20" r="1.4" fill="currentColor" />
     </svg>
     <span
-      className="absolute inset-0 flex items-center justify-center font-amiri font-bold text-[var(--ink-primary)]"
-      style={{ fontSize: number >= 100 ? '0.72rem' : '0.84rem', lineHeight: 1 }}
+      className="absolute inset-0 flex items-center justify-center font-sans font-bold tabular-nums text-[var(--ink-primary)]"
+      style={{ fontSize: number >= 100 ? '0.64rem' : '0.74rem', lineHeight: 1 }}
     >
       {toArabicDigits(number)}
     </span>
