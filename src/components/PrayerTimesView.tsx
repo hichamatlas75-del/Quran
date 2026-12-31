@@ -1,12 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import {
-  Coordinates,
-  CalculationMethod,
-  CalculationParameters,
-  Madhab,
-  PrayerTimes,
-  Qibla
-} from 'adhan';
+import { Coordinates, PrayerTimes, Qibla } from 'adhan';
 import {
   MapPin,
   Navigation,
@@ -18,14 +11,23 @@ import {
   Moon,
   AlertCircle,
   Loader2,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Bell,
+  BellOff,
+  Check
 } from 'lucide-react';
 import type { PrayerMethodId } from '../types/quran';
+import type { PrayerNotificationsController } from '../hooks/usePrayerNotifications';
 import {
   MOROCCAN_AND_WORLD_CITIES,
   PRAYER_METHODS,
   findNearestCity
 } from '../data/prayerCities';
+import {
+  buildCalculationParams,
+  formatPrayerClock,
+  OBLIGATORY_PRAYERS
+} from '../utils/prayerCalc';
 import { RubStarIcon } from './Ornaments';
 
 interface PrayerTimesViewProps {
@@ -33,6 +35,7 @@ interface PrayerTimesViewProps {
   lat: number;
   lng: number;
   method: PrayerMethodId;
+  notifications: PrayerNotificationsController;
   onUpdateLocation: (cityName: string, lat: number, lng: number, method?: PrayerMethodId) => void;
   onUpdateMethod: (method: PrayerMethodId) => void;
 }
@@ -41,49 +44,7 @@ interface DeviceOrientationEventWithWebkit extends DeviceOrientationEvent {
   webkitCompassHeading?: number;
 }
 
-function buildCalculationParams(method: PrayerMethodId): CalculationParameters {
-  switch (method) {
-    case 'morocco': {
-      // Official Moroccan Ministry of Habous parameters (Fajr 19°, Isha 17°, +5m Dhuhr & Maghrib caution)
-      const params = new CalculationParameters('Other', 19, 17);
-      params.madhab = Madhab.Shafi;
-      params.adjustments.dhuhr = 5;
-      params.adjustments.maghrib = 5;
-      return params;
-    }
-    case 'umm_al_qura':
-      return CalculationMethod.UmmAlQura();
-    case 'egypt':
-      return CalculationMethod.Egyptian();
-    case 'uoif': {
-      const params = new CalculationParameters('Other', 12, 12);
-      params.madhab = Madhab.Shafi;
-      return params;
-    }
-    case 'isna':
-      return CalculationMethod.NorthAmerica();
-    case 'mwl':
-    default:
-      return CalculationMethod.MuslimWorldLeague();
-  }
-}
-
-function formatClock(date: Date, timeZone?: string): string {
-  try {
-    return new Intl.DateTimeFormat('fr-MA', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      ...(timeZone ? { timeZone } : {})
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat('fr-MA', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    }).format(date);
-  }
-}
+const formatClock = formatPrayerClock;
 
 function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -127,6 +88,7 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
   lat,
   lng,
   method,
+  notifications,
   onUpdateLocation,
   onUpdateMethod
 }) => {
@@ -767,6 +729,103 @@ export const PrayerTimesView: React.FC<PrayerTimesViewProps> = ({
             </div>
           );
         })}
+      </div>
+
+      {/* Discreet Exact-Time Adhan Notifications Card (1 notification per prayer at exact time) */}
+      <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-ornate)] p-4 sm:p-5 shadow-sm space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                notifications.settings.enabled
+                  ? 'bg-[var(--emerald-deep)] text-[#F4D992] border-[#D4A843]/70'
+                  : 'bg-[var(--gold-soft)] text-[var(--gold-primary)] border-[var(--border-ornate)]'
+              }`}
+            >
+              {notifications.settings.enabled ? (
+                <Bell className="w-4 h-4" />
+              ) : (
+                <BellOff className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-[var(--emerald-deep)]">
+                إشعارات الأذان الهادئة
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                إشعار واحد هادئ لكل صلاة عند دخول وقتها بالضبط (بدون إزعاج)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {notifications.settings.enabled && (
+              <button
+                type="button"
+                onClick={notifications.sendTestNotification}
+                className="px-3 py-1.5 rounded-xl bg-[var(--gold-soft)] hover:bg-[#D4A843] text-[var(--gold-primary)] hover:text-[#07291F] border border-[var(--border-ornate)] text-xs font-bold transition-colors cursor-pointer"
+              >
+                تجربة
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notifications.settings.enabled}
+              onClick={notifications.toggleEnabled}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer ${
+                notifications.settings.enabled
+                  ? 'bg-[var(--emerald-deep)] text-[#FFF9EC] border-[var(--emerald-deep)]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--gold-primary)]'
+              }`}
+            >
+              {notifications.settings.enabled ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#F4D992]" />
+                  <span>مُفعَّلة</span>
+                </>
+              ) : (
+                <>
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>تفعيل الإشعارات</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {notifications.settings.enabled && (
+          <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-wrap gap-2">
+              {OBLIGATORY_PRAYERS.map((p) => {
+                const active = notifications.settings.prayers[p.id];
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => notifications.togglePrayer(p.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--emerald-soft)] border-[var(--emerald-rich)]/50 text-[var(--emerald-deep)]'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--ink-muted)] line-through'
+                    }`}
+                  >
+                    <Bell className="w-3 h-3" />
+                    <span>{p.nameAr}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {notifications.permission === 'denied' && (
+              <p className="text-[0.72rem] font-semibold text-amber-800 dark:text-amber-300">
+                إشعارات المتصفح محظورة حالياً؛ سيظهر لك التنبيه الهادئ داخل التطبيق عند دخول الوقت، ويمكنك السماح بالإشعارات من إعدادات المتصفح.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer Info Strip */}

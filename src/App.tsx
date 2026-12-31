@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { Bell, CheckCircle2, X } from 'lucide-react';
 import type { AppTab, SyncStatus } from './types/quran';
 import { useTheme } from './hooks/useTheme';
 import { useWarshData } from './hooks/useWarshData';
@@ -8,6 +8,7 @@ import { useSpiritualSync } from './hooks/useSpiritualSync';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useWakeLock } from './hooks/useWakeLock';
+import { usePrayerNotifications } from './hooks/usePrayerNotifications';
 import { Header } from './components/Header';
 import { MushafReader } from './components/MushafReader';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
@@ -97,6 +98,13 @@ export function App() {
     updatePrayerLocation,
     updatePrayerMethod
   } = useSpiritualSync(user);
+
+  const prayerNotifications = usePrayerNotifications({
+    cityName: spiritual.prayerCityName,
+    lat: spiritual.prayerLat,
+    lng: spiritual.prayerLng,
+    method: spiritual.prayerMethod
+  });
 
   const combinedSyncStatus: SyncStatus = useMemo(() => {
     if (!user) return isOnline ? 'idle' : 'offline';
@@ -299,11 +307,43 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-4 inset-x-3 sm:inset-x-auto sm:start-1/2 sm:-translate-x-1/2 z-50 pointer-events-none flex justify-center"
+          className="fixed top-4 inset-x-3 z-50 pointer-events-none flex justify-center"
         >
           <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--emerald-deep)] text-[#FFF9EC] border border-[#D4A843]/80 shadow-xl text-xs sm:text-sm font-bold">
             <CheckCircle2 className="w-4 h-4 text-[#F4D992] shrink-0" />
             <span>عاد الاتصال — تمت مزامنة بياناتك بين أجهزتك تلقائياً ✓</span>
+          </div>
+        </div>
+      )}
+
+      {prayerNotifications.activeAlert && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 inset-x-3 z-50 pointer-events-none flex justify-center"
+        >
+          <div className="pointer-events-auto inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#0B4232]/96 text-[#FFF9EC] border border-[#D4A843] shadow-2xl backdrop-blur-md max-w-md">
+            <span className="w-8 h-8 rounded-xl bg-[#D4A843]/20 border border-[#E7C26B]/60 flex items-center justify-center text-[#F4D992] shrink-0">
+              <Bell className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-white truncate">
+                {prayerNotifications.activeAlert.nameAr === 'تجربة تنبيه الأذان'
+                  ? 'تنبيه أذان هادئ ✓'
+                  : `حان وقت صلاة ${prayerNotifications.activeAlert.nameAr}`}
+              </p>
+              <p className="text-[0.7rem] text-[#E6DFCE]/90 truncate">
+                {prayerNotifications.activeAlert.cityName} • {prayerNotifications.activeAlert.timeText}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={prayerNotifications.dismissAlert}
+              aria-label="إغلاق تنبيه الصلاة"
+              className="p-1.5 rounded-lg bg-white/12 hover:bg-white/22 text-white cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}
@@ -419,6 +459,7 @@ export function App() {
               lat={spiritual.prayerLat}
               lng={spiritual.prayerLng}
               method={spiritual.prayerMethod}
+              notifications={prayerNotifications}
               onUpdateLocation={updatePrayerLocation}
               onUpdateMethod={updatePrayerMethod}
             />
