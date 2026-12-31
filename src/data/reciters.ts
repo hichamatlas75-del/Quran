@@ -101,6 +101,16 @@ export const WARSH_RECITERS: WarshReciter[] = [
     timingReadId: 54,
     baseUrl: 'https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1/',
     featured: true
+  },
+  {
+    id: 'abdulbasit-mujawwad',
+    nameAr: 'الشيخ عبد الباسط عبد الصمد (مجود)',
+    originAr: 'مصر',
+    styleAr: 'المصحف المجود — تزامن دقيق بالملي ثانية (حفص)',
+    riwayah: 'hafs',
+    timingReadId: 51,
+    baseUrl: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r1/',
+    featured: true
   }
 ];
 

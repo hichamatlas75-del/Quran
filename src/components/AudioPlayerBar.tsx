@@ -302,7 +302,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     </option>
                   ))}
                 </optgroup>
-                <optgroup label="قراء الحرمين — تزامن دقيق بالملي ثانية (حفص)" className="bg-[#0B3D2E] text-white">
+                <optgroup label="قراء الحرمين والمصحف المجود — تزامن دقيق بالملي ثانية (حفص)" className="bg-[#0B3D2E] text-white">
                   {hafsReciters.map((r) => (
                     <option key={r.id} value={r.id} className="bg-[#0B3D2E] text-white">
                       {r.nameAr} ({r.originAr})
