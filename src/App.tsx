@@ -7,6 +7,7 @@ import { useDailyChallenge } from './hooks/useDailyChallenge';
 import { useSpiritualSync } from './hooks/useSpiritualSync';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { usePwaInstall } from './hooks/usePwaInstall';
+import { useWakeLock } from './hooks/useWakeLock';
 import { Header } from './components/Header';
 import { MushafReader } from './components/MushafReader';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
@@ -52,6 +53,7 @@ const TabLoadingFallback: React.FC = () => (
 );
 
 export function App() {
+  useWakeLock(true);
   const { resolvedTheme, toggleTheme } = useTheme();
   const { canInstall, promptInstall } = usePwaInstall();
   const { byHizb, bySurah, byId, loading, error, searchAyahs } = useWarshData();

@@ -4,10 +4,10 @@ export type AutoScrollSpeed = 1 | 2;
 
 const SPEED_STORAGE_KEY = 'mushaf_autoscroll_speed_v1';
 
-// Base pixels per second at default 1.85rem font size
+// Calm, unhurried Quran reading speeds (base px/s at default 1.85rem font size)
 const BASE_PX_PER_SEC: Record<AutoScrollSpeed, number> = {
-  1: 20, // هادئ — calm reflective pace
-  2: 36  // متوسط — steady Hizb reading pace
+  1: 10, // هادئ — gentle Tartil pace
+  2: 18  // متوسط — steady Hizb reading pace
 };
 
 function loadInitialSpeed(): AutoScrollSpeed {
@@ -29,7 +29,6 @@ interface UseAutoScrollOptions {
 export function useAutoScroll({ fontSizeRem, shouldPause, resetKey }: UseAutoScrollOptions) {
   const [isActive, setIsActive] = useState(false);
   const [speed, setSpeedState] = useState<AutoScrollSpeed>(() => loadInitialSpeed());
-  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const speedRef = useRef<AutoScrollSpeed>(speed);
   const fontScaleRef = useRef<number>(1);
 
@@ -73,42 +72,6 @@ export function useAutoScroll({ fontSizeRem, shouldPause, resetKey }: UseAutoScr
       setIsActive(false);
     }
   }, [shouldPause, isActive]);
-
-  // Screen Wake Lock management while auto-scrolling
-  useEffect(() => {
-    if (!isActive) {
-      if (wakeLockRef.current) {
-        wakeLockRef.current.release().catch(() => {});
-        wakeLockRef.current = null;
-      }
-      return;
-    }
-
-    let cancelled = false;
-    const requestWakeLock = async () => {
-      try {
-        if ('wakeLock' in navigator && navigator.wakeLock) {
-          const sentinel = await navigator.wakeLock.request('screen');
-          if (cancelled) {
-            sentinel.release().catch(() => {});
-          } else {
-            wakeLockRef.current = sentinel;
-          }
-        }
-      } catch {
-        // Ignore unsupported or battery-saver wakeLock rejections
-      }
-    };
-    requestWakeLock();
-
-    return () => {
-      cancelled = true;
-      if (wakeLockRef.current) {
-        wakeLockRef.current.release().catch(() => {});
-        wakeLockRef.current = null;
-      }
-    };
-  }, [isActive]);
 
   // Smooth sub-pixel RAF scroll loop + automatic pause on manual scroll or end-of-page
   useEffect(() => {
