@@ -275,6 +275,40 @@ export function App() {
   const isReaderTab = activeTab === 'reader';
   const showFloatingChrome = isReaderTab ? chromeVisible : true;
 
+  const [headerPopoverOpen, setHeaderPopoverOpen] = useState(false);
+  const [audioDrawerOpen, setAudioDrawerOpen] = useState(false);
+  const [chromeActivityTick, setChromeActivityTick] = useState(0);
+
+  const handleChromeInteraction = useCallback(() => {
+    setChromeActivityTick((t) => t + 1);
+  }, []);
+
+  // Auto-hide Header, Hizb overlay bar, and Audio footer trigger after 4.5s of inactivity
+  // (or on deliberate reading scroll) while pausing whenever any popover, drawer, or search is open.
+  useEffect(() => {
+    if (!isReaderTab || !chromeVisible) return;
+    if (headerPopoverOpen || audioDrawerOpen || searchOpen) return;
+
+    const timerId = window.setTimeout(() => {
+      setChromeVisible(false);
+    }, 4500);
+
+    const startScrollY = window.scrollY;
+    const graceUntil = Date.now() + 350;
+    const handleScroll = () => {
+      if (Date.now() < graceUntil) return;
+      if (Math.abs(window.scrollY - startScrollY) > 28) {
+        setChromeVisible(false);
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.clearTimeout(timerId);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [isReaderTab, chromeVisible, headerPopoverOpen, audioDrawerOpen, searchOpen, chromeActivityTick]);
+
   return (
     <div className={`min-h-screen flex flex-col ${isReaderTab ? 'pb-3' : 'pb-16 sm:pb-12'}`}>
       <Header
@@ -301,6 +335,8 @@ export function App() {
         onInstallPwa={promptInstall}
         immersiveMode={isReaderTab}
         visible={showFloatingChrome}
+        onPopoverOpenChange={setHeaderPopoverOpen}
+        onChromeInteraction={handleChromeInteraction}
       />
 
       {reconnectedToast && (
@@ -407,6 +443,7 @@ export function App() {
             onClearTargetAyah={handleClearTargetAyah}
             onToggleChrome={() => setChromeVisible((v) => !v)}
             onHideChrome={() => setChromeVisible(false)}
+            onChromeInteraction={handleChromeInteraction}
             onChangeHizb={handleChangeHizb}
             onJumpToRegularResume={handleJumpToRegularResume}
             onJumpToChallengeResume={handleJumpToChallengeResume}
@@ -515,6 +552,8 @@ export function App() {
         onSeek={audio.seekTo}
         onCycleSpeed={audio.cyclePlaybackRate}
         onToggleRepeat={() => audio.setRepeatAyah((r) => !r)}
+        onDrawerOpenChange={setAudioDrawerOpen}
+        onChromeInteraction={handleChromeInteraction}
       />
 
       {searchOpen && (

@@ -52,6 +52,8 @@ interface HeaderProps {
   onInstallPwa?: () => void;
   immersiveMode?: boolean;
   visible?: boolean;
+  onPopoverOpenChange?: (open: boolean) => void;
+  onChromeInteraction?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -76,13 +78,19 @@ export const Header: React.FC<HeaderProps> = ({
   canInstallPwa = false,
   onInstallPwa,
   immersiveMode = false,
-  visible = true
+  visible = true,
+  onPopoverOpenChange,
+  onChromeInteraction
 }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showBookmarks, setShowBookmarks] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    onPopoverOpenChange?.(showSettings || showBookmarks || showAccount);
+  }, [showSettings, showBookmarks, showAccount, onPopoverOpenChange]);
 
   useEffect(() => {
     const el = headerRef.current;
@@ -155,6 +163,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header
       ref={headerRef}
       aria-hidden={immersiveMode && !visible ? true : undefined}
+      onPointerDownCapture={() => onChromeInteraction?.()}
       className={`${headerPositionClass} border-b border-[var(--border-ornate)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-sm`}
     >
       <a

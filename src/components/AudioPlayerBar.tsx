@@ -54,6 +54,8 @@ interface AudioPlayerBarProps {
   onSeek: (seconds: number) => void;
   onCycleSpeed: () => void;
   onToggleRepeat: () => void;
+  onDrawerOpenChange?: (open: boolean) => void;
+  onChromeInteraction?: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -94,13 +96,19 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
   onPrev,
   onSeek,
   onCycleSpeed,
-  onToggleRepeat
+  onToggleRepeat,
+  onDrawerOpenChange,
+  onChromeInteraction
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const warshReciters = WARSH_RECITERS.filter((r) => r.riwayah === 'warsh');
   const hafsReciters = WARSH_RECITERS.filter((r) => r.riwayah === 'hafs');
   const activeSurah = WARSH_SURAHS[activeSurahNumber - 1];
+
+  useEffect(() => {
+    onDrawerOpenChange?.(drawerOpen);
+  }, [drawerOpen, onDrawerOpenChange]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -131,6 +139,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
       {!drawerOpen && (
         <div
           aria-hidden={!chromeVisible}
+          onPointerDownCapture={() => onChromeInteraction?.()}
           className={`fixed z-40 start-3 sm:start-5 flex items-center gap-1.5 rounded-full bg-gradient-to-l from-[#0B4232]/95 to-[#082C21]/95 backdrop-blur-md border border-[#D4A843]/80 text-[#FFF9EC] shadow-[0_10px_30px_rgba(0,0,0,0.35)] p-1.5 transition-all duration-300 ease-out ${
             chromeVisible
               ? 'translate-y-0 opacity-100'

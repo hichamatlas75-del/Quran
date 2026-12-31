@@ -50,6 +50,7 @@ interface MushafReaderProps {
   onClearTargetAyah: () => void;
   onToggleChrome: () => void;
   onHideChrome: () => void;
+  onChromeInteraction?: () => void;
   onChangeHizb: (hizb: number) => void;
   onJumpToRegularResume: () => void;
   onJumpToChallengeResume: () => void;
@@ -84,6 +85,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
   onClearTargetAyah,
   onToggleChrome,
   onHideChrome,
+  onChromeInteraction,
   onChangeHizb,
   onJumpToRegularResume,
   onJumpToChallengeResume,
@@ -417,6 +419,7 @@ export const MushafReader: React.FC<MushafReaderProps> = ({
       <div
         aria-hidden={!chromeVisible}
         onClick={(e) => e.stopPropagation()}
+        onPointerDownCapture={() => onChromeInteraction?.()}
         style={{ top: 'calc(var(--header-h, 72px) + 8px)' }}
         className={`fixed inset-x-0 z-30 px-2 sm:px-5 transition-all duration-300 ease-out ${
           chromeVisible
