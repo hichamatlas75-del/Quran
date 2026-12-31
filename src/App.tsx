@@ -60,6 +60,8 @@ export function App() {
   const { byHizb, bySurah, byId, loading, error, searchAyahs } = useWarshData();
   const {
     user,
+    authReady,
+    initialLoaded,
     isOnline,
     hasPendingWrites,
     authNotice,
@@ -150,7 +152,8 @@ export function App() {
   const [targetAyah, setTargetAyah] = useState<{ ayahId: number; nonce: number } | null>(null);
   const jumpNonceRef = useRef<number>(0);
   const [searchOpen, setSearchOpen] = useState(false);
-  const lastAppliedCloudResumeRef = useRef<string>('');
+  const lastAppliedStartupKeyRef = useRef<string>('');
+  const userHasNavigatedRef = useRef<boolean>(false);
 
   const requestJumpToAyah = useCallback((ayahId: number) => {
     jumpNonceRef.current += 1;
@@ -163,33 +166,80 @@ export function App() {
 
   const currentHizbAyahs = useMemo(() => byHizb.get(currentHizb) ?? [], [byHizb, currentHizb]);
 
-  // Automatically sync current Hizb & jump straight to the most recently updated ribbon (Challenge or Regular) on cloud load
+  // Smart startup opening rule (works for signed-in cloud sync, offline cache, and guest mode):
+  // - If the most recent Hizb validation (`completedAt`) is newer than the most recent bookmark (`savedAt`),
+  //   open directly at the start of the next uncompleted Challenge Hizb (`stats.suggestedHizb`).
+  // - Otherwise, open on the most recent bookmark (Challenge or Regular) and jump to that exact verse.
+  // Never hijacks navigation once the user has interacted in the current session.
   useEffect(() => {
-    if (loading || !user) return;
-    const latestRibbon = (() => {
-      const regTs = lastRead.savedAt || '';
-      const chTs = challengeLastRead?.savedAt || '';
-      if (chTs && (!regTs || chTs >= regTs)) return challengeLastRead;
-      return regTs ? lastRead : null;
-    })();
-    if (!latestRibbon?.savedAt) return;
-    if (lastAppliedCloudResumeRef.current === latestRibbon.savedAt) return;
-    lastAppliedCloudResumeRef.current = latestRibbon.savedAt;
-    if (latestRibbon.hizb >= 1 && latestRibbon.hizb <= 60) {
-      setCurrentHizb(latestRibbon.hizb);
+    if (loading || !authReady) return;
+    if (user && !initialLoaded) return;
+    if (userHasNavigatedRef.current) return;
+
+    const regTs = lastRead.ayahId && lastRead.savedAt ? lastRead.savedAt : '';
+    const chTs = challengeLastRead?.ayahId && challengeLastRead.savedAt ? challengeLastRead.savedAt : '';
+    const latestBookmark = chTs && (!regTs || chTs >= regTs)
+      ? challengeLastRead
+      : regTs
+        ? lastRead
+        : null;
+    const latestBookmarkTs = latestBookmark?.savedAt || '';
+
+    let latestCompletionTs = '';
+    for (const log of Object.values(challenge.completedHizbs)) {
+      if (log?.completedAt && log.completedAt > latestCompletionTs) {
+        latestCompletionTs = log.completedAt;
+      }
+    }
+
+    const sessionId = user?.uid ?? 'guest';
+    if (latestCompletionTs && (!latestBookmarkTs || latestCompletionTs > latestBookmarkTs)) {
+      const decisionKey = `${sessionId}:next-hizb:${stats.suggestedHizb}:${latestCompletionTs}`;
+      if (lastAppliedStartupKeyRef.current === decisionKey) return;
+      lastAppliedStartupKeyRef.current = decisionKey;
+
+      const targetHizb = Math.max(1, Math.min(60, stats.suggestedHizb));
+      setCurrentHizb(targetHizb);
+      setTargetAyah(null);
       try {
-        localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(latestRibbon.hizb));
+        localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(targetHizb));
       } catch {
         // Ignore
       }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
     }
-    if (latestRibbon.ayahId) {
-      requestJumpToAyah(latestRibbon.ayahId);
+
+    if (latestBookmark?.ayahId && latestBookmarkTs) {
+      const decisionKey = `${sessionId}:bookmark:${latestBookmark.hizb}:${latestBookmark.ayahId}:${latestBookmarkTs}`;
+      if (lastAppliedStartupKeyRef.current === decisionKey) return;
+      lastAppliedStartupKeyRef.current = decisionKey;
+
+      if (latestBookmark.hizb >= 1 && latestBookmark.hizb <= 60) {
+        setCurrentHizb(latestBookmark.hizb);
+        try {
+          localStorage.setItem(CURRENT_HIZB_STORAGE_KEY, String(latestBookmark.hizb));
+        } catch {
+          // Ignore
+        }
+      }
+      requestJumpToAyah(latestBookmark.ayahId);
     }
-  }, [loading, user, lastRead, challengeLastRead, requestJumpToAyah]);
+  }, [
+    loading,
+    authReady,
+    initialLoaded,
+    user,
+    lastRead,
+    challengeLastRead,
+    challenge.completedHizbs,
+    stats.suggestedHizb,
+    requestJumpToAyah
+  ]);
 
   const handleChangeHizb = useCallback(
     (hizb: number) => {
+      userHasNavigatedRef.current = true;
       const clamped = Math.max(1, Math.min(60, hizb));
       setCurrentHizb(clamped);
       try {
@@ -200,6 +250,14 @@ export function App() {
       saveLastRead(clamped);
     },
     [saveLastRead]
+  );
+
+  const handleToggleHizbComplete = useCallback(
+    (hizb: number) => {
+      userHasNavigatedRef.current = true;
+      toggleHizbComplete(hizb);
+    },
+    [toggleHizbComplete]
   );
 
   const audio = useAudioPlayer(
@@ -234,12 +292,14 @@ export function App() {
   }, []);
 
   const handleSelectTab = useCallback((tab: AppTab) => {
+    userHasNavigatedRef.current = true;
     setActiveTab(tab);
     setChromeVisible(tab !== 'reader');
   }, []);
 
   const handleJumpToHizbOrAyah = useCallback(
     (hizb: number, ayahId?: number) => {
+      userHasNavigatedRef.current = true;
       handleChangeHizb(hizb);
       if (ayahId) {
         requestJumpToAyah(ayahId);
@@ -451,9 +511,15 @@ export function App() {
             onPlayAyah={audio.playFromAyah}
             onTogglePlay={audio.togglePlay}
             onToggleBookmark={toggleBookmark}
-            onSaveRegularResumeAyah={saveRegularResumeAyah}
-            onSaveChallengeResumeAyah={saveChallengeResumeAyah}
-            onToggleHizbComplete={toggleHizbComplete}
+            onSaveRegularResumeAyah={(ayah) => {
+              userHasNavigatedRef.current = true;
+              saveRegularResumeAyah(ayah);
+            }}
+            onSaveChallengeResumeAyah={(ayah) => {
+              userHasNavigatedRef.current = true;
+              saveChallengeResumeAyah(ayah);
+            }}
+            onToggleHizbComplete={handleToggleHizbComplete}
           />
         )}
 
@@ -464,7 +530,7 @@ export function App() {
               completedHizbs={challenge.completedHizbs}
               suggestedHizb={stats.suggestedHizb}
               onSelectHizb={handleJumpToHizbOrAyah}
-              onToggleHizbComplete={toggleHizbComplete}
+              onToggleHizbComplete={handleToggleHizbComplete}
             />
           )}
 
@@ -485,7 +551,7 @@ export function App() {
               onJumpToChallengeResume={handleJumpToChallengeResume}
               onSignIn={handleSignIn}
               onOpenHizb={(h) => handleJumpToHizbOrAyah(h)}
-              onToggleHizbComplete={toggleHizbComplete}
+              onToggleHizbComplete={handleToggleHizbComplete}
               onStartNewKhatma={startNewKhatma}
             />
           )}

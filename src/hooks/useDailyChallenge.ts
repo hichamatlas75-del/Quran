@@ -695,6 +695,7 @@ export function useDailyChallenge() {
   return {
     user,
     authReady,
+    initialLoaded,
     isOnline,
     hasPendingWrites,
     authNotice,
